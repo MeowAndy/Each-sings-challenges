@@ -251,6 +251,7 @@ test('project parser rejects invalid geometry, references, styles and overlappin
 
 test('frame boundaries round forward, deduplicate overlaps and omit out-of-range frames', () => {
   const p = Model.create();
+  p.fadeMs = 0; // Verify hard cuts independently of the sampled fade frames.
   p.duration = 2.01;
   p.rows[0] = [{ a: 0.001, b: 0.1 + 0.2 }];
   p.rows[4] = [

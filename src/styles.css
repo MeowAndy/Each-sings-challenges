@@ -879,3 +879,227 @@ dialog p {
   font-size: 13px;
   line-height: 1.8;
 }
+
+/* Singer lists and timeline headers stay reachable even with many singers. */
+.rosterBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: space-between;
+}
+.rosterBar button {
+  font-size: 12px;
+  padding: 4px 6px;
+}
+.rosterBar #countOpen {
+  color: var(--fg);
+  font-size: 13px;
+}
+#personPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+#noPeople {
+  font-size: 13px;
+  color: var(--dim);
+}
+#members {
+  position: relative;
+  max-height: 118px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  row-gap: 6px;
+  grid-auto-rows: max-content;
+}
+#count {
+  max-width: 110px;
+}
+#quickCounts {
+  display: flex;
+  gap: 6px;
+  margin: 15px 0;
+  flex-wrap: wrap;
+}
+#rosterDlg small {
+  margin: 10px 0 24px;
+}
+#rosterDlg label.inline {
+  display: flex;
+  white-space: normal;
+}
+#rosterDlg #autoLayout {
+  width: 16px;
+  min-height: 16px;
+  accent-color: var(--mint);
+}
+#rail {
+  max-height: calc(9 * var(--lane) + var(--ruler) + var(--wave) + 1px);
+  grid-template-rows: minmax(0, 1fr);
+  padding-right: 10px;
+}
+#scroll {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  min-height: 0;
+}
+#heads {
+  overflow: hidden;
+  min-height: 0;
+  position: relative;
+}
+#unit,
+#scale {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+#heads #unit {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+#wave,
+#heads .audioHead {
+  position: sticky;
+  top: var(--ruler);
+  z-index: 4;
+  background-color: #151b1c;
+}
+.lane.lyr,
+#heads button.words {
+  background-color: #29271f;
+  position: sticky;
+  top: calc(var(--ruler) + var(--wave));
+  z-index: 4;
+  box-shadow: 0 1px 0 #645638;
+}
+.lane.lyr.active,
+#heads button.words.active {
+  background-color: #3b3625;
+}
+#cursor i {
+  position: sticky;
+  display: block;
+  top: 0;
+  left: auto;
+  margin-left: -6px;
+}
+#heads .harmonyHead {
+  background-color: #1f212b;
+  color: #d8c9ff;
+  padding-left: 24px;
+}
+.harmonyLane .clip {
+  background-color: #65548c;
+}
+.harmonyLane .clip.lit {
+  background-color: #caafff;
+  color: #251934;
+}
+#heads button.active {
+  box-shadow: inset 3px 0 var(--mint);
+}
+@media (max-height: 825px) {
+  #personPanel {
+    gap: 7px;
+  }
+  #members {
+    max-height: 92px;
+  }
+}
+
+#selection {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  outline: 2px solid #429fff;
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 5px #001e4f80;
+}
+#selection::after {
+  content: '';
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border: 1px solid #fff;
+  background: #429fff;
+  left: calc(50% - 4px);
+  top: -7px;
+  border-radius: 50%;
+}
+#mark {
+  width: 100%;
+  font-size: 12px;
+  color: var(--mint);
+}
+#mark.recording {
+  color: var(--red);
+  border-color: currentColor;
+}
+#harmonyFace {
+  width: 26px;
+  height: 26px;
+  object-fit: cover;
+  border-radius: 50%;
+}
+#harmonyPanel .row,
+#harmonyPanel .pair {
+  margin: 8px 0;
+}
+#harmonyPanel summary {
+  color: #dbceff;
+}
+#harmonyPanel input,
+#harmonyPanel .inline {
+  min-width: 0;
+}
+#fontDlg {
+  width: min(780px, 90vw);
+}
+#fontCards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+#fontCards button {
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 89px;
+  text-align: left;
+  padding: 13px;
+  overflow: hidden;
+}
+#fontCards .active {
+  border-color: var(--mint);
+  background: #203c36;
+}
+#fontCards span {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 25px;
+}
+#fontCards small {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+#fontCards b {
+  color: var(--fg);
+  font-weight: 500;
+}
+#fontCards em {
+  font-style: normal;
+  color: var(--mint);
+}
+#sceneStyles-fadeMs ~ output {
+  font-size: 11px;
+}
+#guide {
+  max-height: 90vh;
+  overflow: auto;
+}

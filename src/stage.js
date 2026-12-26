@@ -155,15 +155,13 @@
   const faces = Array.from({ length: 8 }, (_, i) => mascot(i));
   const defaults = () => ({ background: sky, avatars: faces.slice() });
   const pictures = new Map();
+  let prepared = new Set(),
+    generation = 0;
 
-  // Reuse decoded images, retaining at most two distinct full sets of artwork.
+  // Cache by image, not by singer index. Reused portraits decode only once.
   function load(src) {
     const existing = pictures.get(src);
-    if (existing) {
-      pictures.delete(src);
-      pictures.set(src, existing);
-      return existing.ready;
-    }
+    if (existing) return existing.ready;
     if (typeof src !== 'string' || !/^data:image\/(png|jpe?g|webp|svg\+xml|bmp|avif);base64,/i.test(src)) {
       return Promise.reject(new Error('请使用内嵌的本地图片。'));
     }
@@ -174,15 +172,25 @@
       throw new Error('图片解码失败，请换用有效的 PNG、JPEG 或 WebP 图片。');
     });
     pictures.set(src, { image, ready });
-    while (pictures.size > 18) pictures.delete(pictures.keys().next().value);
     return ready;
   }
 
   async function prepare(p) {
-    await Promise.all([
-      load(p.background || sky),
-      ...p.people.map((person, i) => load(person.art || faces[i])),
-    ]);
+    const ticket = ++generation;
+    const requested = new Set([p.background || sky, ...faces]);
+    p.people.forEach((person, i) => {
+      requested.add(person.art || faces[i % faces.length]);
+      if (person.harmony) requested.add(person.harmony.art || faces[(i + 1) % faces.length]);
+    });
+    try {
+      await Promise.all([...requested].map(load));
+      if (ticket === generation) prepared = requested;
+    } finally {
+      // Never evict the current project's assets, even if the next load fails.
+      if (ticket === generation) {
+        for (const src of pictures.keys()) if (!prepared.has(src)) pictures.delete(src);
+      }
+    }
   }
 
   // Zoom and pan refer to the original image after it has filled its frame.
@@ -247,6 +255,7 @@
       H = canvas.height,
       unit = Math.min(W, H) / 100;
     const avatars = [],
+      harmonies = [],
       names = [],
       labels = [];
     p.people.forEach((person, i) => {
@@ -254,12 +263,24 @@
         cy = (person.y * H) / 100;
       const d = Math.max(0, person.size * unit);
       avatars.push(rect(cx, cy, d, d));
+      const harmony = person.harmony;
+      if (harmony) {
+        const diameter = d * percent(harmony.size);
+        const offset = d * 0.31;
+        const x = cx + (harmony.corner.endsWith('l') ? -offset : offset) + (harmony.dx * W) / 100;
+        const y = cy + (harmony.corner.startsWith('t') ? -offset : offset) + (harmony.dy * H) / 100;
+        harmonies.push(rect(x, y, diameter, diameter));
+      } else {
+        harmonies.push(null);
+      }
       const name = String(person.name ?? '').replace(/[\r\n]+/g, ' ');
       const tm = textMetrics(name, person.nameFont);
-      const fontSize = Math.max(0.01, Math.min(person.nameSize * unit, (W * 0.235) / (tm.width || 1)));
+      const slotWidth = p.people.length <= 8 ? W * 0.235 : Math.min(W * 0.235, d * 1.16);
+      const fontSize = Math.max(0.01, Math.min(person.nameSize * unit, slotWidth / (tm.width || 1)));
       const tx = cx + ((person.dx || 0) * W) / 100;
-      const offset = d / 2 + unit * 1.5 + fontSize * 0.6;
-      const ty = cy + ((person.dy || 0) * H) / 100 + (i < 4 ? offset : -offset);
+      const offset = d / 2 + Math.min(unit * 1.5, d * 0.075) + fontSize * 0.6;
+      const below = person.nameSide ? person.nameSide === 'bottom' : i < Math.ceil(p.people.length / 2);
+      const ty = cy + ((person.dy || 0) * H) / 100 + (below ? offset : -offset);
       names.push(rect(tx, ty, Math.max(1, tm.width) * fontSize, 1.21 * fontSize));
       labels.push({ name, fontSize, tx, ty });
     });
@@ -267,26 +288,27 @@
     const b = p.band;
     const band = rect((b.x * W) / 100, (b.y * H) / 100, (b.w * W) / 100, (b.h * H) / 100);
     const l = p.lyric;
-    const text = String(active(p.rows[8], time)?.text || '');
-    const maxWidth = W * 0.92;
+    const text = String(active(p.rows[p.people.length], time)?.text || '');
+    const maxWidth = W * percent(l.width ?? 92);
+    const maxHeight = H * percent(l.height ?? 25);
     let fontSize = Math.max(0.01, l.size * unit);
     let tm = textMetrics(text, l.font, maxWidth / fontSize);
     // Long lines can use multiple rows. When the stack would obscure the
     // default names, shrink it and reflow into the space that is available.
     for (let attempt = 0; attempt < 3; attempt++) {
       const height = tm.lines.length * fontSize * 1.22;
-      if (height <= H * 0.25 || tm.lines.length === 1) break;
-      fontSize *= Math.pow((H * 0.25) / height, attempt === 2 ? 1 : 0.5);
+      if (height <= maxHeight || tm.lines.length === 1) break;
+      fontSize *= Math.pow(maxHeight / height, attempt === 2 ? 1 : 0.5);
       tm = textMetrics(text, l.font, maxWidth / fontSize);
     }
-    fontSize = Math.min(fontSize, maxWidth / (tm.width || 1));
+    fontSize = Math.min(fontSize, maxWidth / (tm.width || 1), maxHeight / (1.22 * tm.lines.length));
     const w = Math.min(maxWidth, Math.max(text ? 1 : 2.5, tm.width) * fontSize);
     const h = fontSize * 1.22 * tm.lines.length;
     const anchor = l.align === 'left' ? -0.5 : l.align === 'right' ? 0.5 : 0;
     const x = (l.x * W) / 100 + (maxWidth - w) * anchor;
     const lyric = rect(clamp(x, w / 2, W - w / 2), (l.y * H) / 100, w, h);
     return {
-      boxes: { avatars, names, lyric, band },
+      boxes: { avatars, harmonies, names, lyric, band },
       labels,
       unit,
       lines: tm.lines,
@@ -339,13 +361,14 @@
     ctx.fillRect(band.x, band.y, band.w, band.h);
     ctx.globalAlpha = 1;
 
-    p.people.forEach((person, i) => {
-      const box = boxes.avatars[i],
-        r = box.w / 2;
+    function portrait(box, person, clips, index, harmony) {
+      const r = box.w / 2;
       const cx = box.x + r,
         cy = box.y + r;
       const opacity = percent(person.opacity);
-      const fog = active(p.rows[i], time) ? 0 : percent(p.fog);
+      if (!opacity || !r) return;
+      const brightness = p.fadeMs ? Model.level(clips, time, p.fadeMs) : Number(!!active(clips, time));
+      const fog = (1 - brightness) * percent(p.fog);
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -354,13 +377,25 @@
       // Two independent alpha passes would make a translucent idle avatar
       // more opaque than its active counterpart.
       ctx.globalAlpha = (opacity * (1 - fog)) / (1 - opacity * fog || 1);
-      cover(ctx, person.art || faces[i], box, person.zoom, person.panX, person.panY);
+      cover(ctx, person.art || faces[index % faces.length], box, person.zoom, person.panX, person.panY);
       if (fog) {
         ctx.globalAlpha = fog * opacity;
         ctx.fillStyle = '#252a30';
         ctx.fillRect(box.x, box.y, box.w, box.h);
       }
+      if (harmony) {
+        ctx.globalAlpha = opacity * (1 - fog * 0.75);
+        ctx.strokeStyle = '#fff7df';
+        ctx.lineWidth = r * 0.095;
+        ctx.stroke();
+      }
       ctx.restore();
+    }
+    p.people.forEach((person, i) => portrait(boxes.avatars[i], person, p.rows[i], i, false));
+    p.people.forEach(({ harmony }, i) => {
+      if (!harmony) return;
+      const clips = harmony.clips.length ? harmony.clips : p.rows[i];
+      portrait(boxes.harmonies[i], harmony, clips, i + 1, true);
     });
 
     ctx.textAlign = 'center';

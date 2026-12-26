@@ -24,6 +24,8 @@ jobs:
     outputs:
       eligible: ${{ steps.guard.outputs.eligible }}
       version: ${{ steps.guard.outputs.version }}
+      assets: ${{ steps.setup.outputs.assets }}
+      notes: ${{ steps.setup.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,46 +88,66 @@ jobs:
         if: steps.guard.outputs.eligible == 'true'
         run: npm run dist
 
-      - name: 校验更新清单，生成校验和与中文发布说明
+      - name: 核对安装程序、更新清单和差分数据，准备中文发布说明
+        id: setup
         if: steps.guard.outputs.eligible == 'true'
         shell: python
         env:
           VERSION: ${{ steps.guard.outputs.version }}
         run: |
-          import base64, hashlib, os, re, shutil
+          import base64, gzip, hashlib, json, os, re
           from pathlib import Path
 
           version = os.environ["VERSION"]
-          setup = f"Each-Sings-Challenges-Setup-{version}-x64.exe"
-          out = Path("release-files")
-          out.mkdir()
-          sums = []
-          for name in [setup, setup + ".blockmap", "latest.yml"]:
-              src = Path("dist") / name
-              if not src.is_file() or not src.stat().st_size:
-                  raise SystemExit(f"缺少有效的更新文件 {src}")
-              shutil.copyfile(src, out / name)
+          setup = Path("dist") / f"Each-Sings-Challenges-Setup-{version}-x64.exe"
+          blockmap = setup.with_suffix(".exe.blockmap")
+          latest = setup.with_name("latest.yml")
+          assets = {}
+          for src in (setup, blockmap, latest):
+              if not src.is_file() or src.is_symlink() or not src.stat().st_size:
+                  raise SystemExit(f"缺少有效的发布文件 {src}")
               with src.open("rb") as f:
-                  sums.append(hashlib.file_digest(f, "sha256").hexdigest() + "  " + name)
+                  sha = hashlib.file_digest(f, "sha256").hexdigest()
+              assets[src.name] = {"size": src.stat().st_size, "digest": "sha256:" + sha}
 
-          manifest = (out / "latest.yml").read_text(encoding="utf-8")
-          with (out / setup).open("rb") as f:
-              digest = base64.b64encode(hashlib.file_digest(f, "sha512").digest()).decode()
-          for key, value in [("version", version), ("path", setup), ("sha512", digest)]:
-              if not re.search(rf"^{key}:\s*['\"]?{re.escape(value)}['\"]?\s*$", manifest, re.M):
-                  raise SystemExit(f"latest.yml 的 {key} 与安装包不一致")
-          (out / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="ascii", newline="\n")
+          # 检查 electron-builder 生成的单个 x64 NSIS 目标，包括旧版更新器读取的顶层字段。
+          size = setup.stat().st_size
+          with setup.open("rb") as f:
+              checksum = base64.b64encode(hashlib.file_digest(f, "sha512").digest()).decode()
+          manifest = latest.read_text(encoding="utf-8-sig")
+          for key, expected in [
+              ("version", [version]), ("path", [setup.name]), ("- url", [setup.name]),
+              ("size", [str(size)]), ("sha512", [checksum, checksum])
+          ]:
+              found = re.findall(rf"""^[ \t]*{re.escape(key)}:[ \t]*['"]?([^'"\s]+)['"]?[ \t]*$""", manifest, re.M)
+              if found != expected:
+                  raise SystemExit(f"latest.yml 的 {key} 与安装包不一致。")
+
+          data = json.loads(gzip.decompress(blockmap.read_bytes()))
+          if str(data["version"]) != "2" or len(data["files"]) != 1:
+              raise SystemExit("不支持的差分数据格式。")
+          entry = data["files"][0]
+          if (entry["offset"] != 0 or sum(entry["sizes"]) != size or
+                  len(entry["sizes"]) != len(entry["checksums"])):
+              raise SystemExit("差分数据与安装包大小不一致。")
+
+          # 更新说明和校验信息通过任务输出传递，不生成额外的附件。
           source = Path("docs/releases") / f"{version}.md"
           notes = source.read_text(encoding="utf-8-sig").strip() if source.is_file() else ""
           if not notes:
-              notes = f"各唱各挑战 v{version} 已发布。\n\nWindows 64 位用户可下载并运行 {setup} 安装或更新。"
-          (out / "notes.md").write_text(notes + "\n", encoding="utf-8")
+              notes = f"各唱各挑战 v{version} 已发布。\n\nWindows 64 位用户只需下载并运行 {setup.name}，其他文件供自动更新使用。"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print("assets=" + json.dumps(assets, separators=(",", ":")), file=out)
+              print("notes=" + base64.b64encode(notes.encode()).decode(), file=out)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.guard.outputs.eligible == 'true'
         with:
-          name: release-files
-          path: release-files/
+          name: windows-update
+          path: |
+            dist/Each-Sings-Challenges-Setup-${{ steps.guard.outputs.version }}-x64.exe
+            dist/Each-Sings-Challenges-Setup-${{ steps.guard.outputs.version }}-x64.exe.blockmap
+            dist/latest.yml
           if-no-files-found: error
           retention-days: 2
           compression-level: 0
@@ -140,7 +162,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-files
+          name: windows-update
           path: release-files
 
       - name: 发布前再次检查标签和版本
@@ -151,27 +173,64 @@ jobs:
           CANDIDATE: ${{ needs.build.outputs.version }}
         run: *check_version
 
-      - name: 创建草稿，核验四项附件后转为最新正式版
+      - name: 创建草稿，核验三个附件的 GitHub SHA-256 和字节数后发布
         if: steps.guard.outputs.eligible == 'true'
         working-directory: release-files
-        shell: bash
+        shell: python
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.guard.outputs.version }}
+          EXPECTED: ${{ needs.build.outputs.assets }}
+          NOTES_BASE64: ${{ needs.build.outputs.notes }}
         run: |
-          set -euo pipefail
-          tag="v$VERSION"
-          setup="Each-Sings-Challenges-Setup-$VERSION-x64.exe"
-          assets=("$setup" "$setup.blockmap" latest.yml SHA256SUMS.txt)
-          sha256sum --check --strict SHA256SUMS.txt
-          gh release create "$tag" --target "$GITHUB_SHA" --draft \
-            --title "各唱各挑战 $tag" --notes-file notes.md "${assets[@]}"
-          gh release view "$tag" --json isDraft,assets > uploaded.json
-          jq -e '.isDraft and (.assets | length == 4)' uploaded.json >/dev/null
-          for name in "${assets[@]}"; do
-            jq -e --arg name "$name" --argjson size "$(stat -c%s "$name")" \
-              'any(.assets[]; .name == $name and .size == $size and .state == "uploaded")' \
-              uploaded.json >/dev/null
-          done
-          gh release edit "$tag" --draft=false --latest
+          import base64, hashlib, json, os, subprocess, time
+          from pathlib import Path
+
+          version = os.environ["VERSION"]
+          tag = "v" + version
+          setup = f"Each-Sings-Challenges-Setup-{version}-x64.exe"
+          names = [setup, setup + ".blockmap", "latest.yml"]
+          expected = json.loads(os.environ["EXPECTED"])
+          if set(expected) != set(names) or {p.name for p in Path(".").iterdir()} != set(names):
+              raise SystemExit("发布目录必须仅包含安装包、差分数据和更新清单。")
+          for name in names:
+              file = Path(name)
+              if not file.is_file() or file.is_symlink():
+                  raise SystemExit(f"无效文件 {name}")
+              with file.open("rb") as f:
+                  digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
+              if file.stat().st_size != expected[name]["size"] or digest != expected[name]["digest"]:
+                  raise SystemExit(f"{name} 与 Windows 构建产物不一致，停止发布。")
+
+          # 仅传入明确列出的三个附件，发布说明从标准输入读取。
+          notes = base64.b64decode(os.environ["NOTES_BASE64"], validate=True)
+          subprocess.run([
+              "gh", "release", "create", tag, "--draft", "--target", os.environ["GITHUB_SHA"],
+              "--title", "各唱各挑战 " + tag, "--notes-file", "-", *names
+          ], input=notes, check=True)
+          rid = json.loads(subprocess.check_output([
+              "gh", "release", "view", tag, "--json", "databaseId"
+          ]))["databaseId"]
+
+          # GitHub 可能需要少量时间计算附件摘要。缺失或不一致都不发布。
+          for attempt in range(10):
+              release = json.loads(subprocess.check_output([
+                  "gh", "api", f"repos/{os.environ['GH_REPO']}/releases/{rid}"
+              ]))
+              if not release["draft"] or release["tag_name"] != tag:
+                  raise SystemExit("发布草稿状态发生变化。")
+              assets = release["assets"]
+              found = {a["name"] for a in assets}
+              if found - set(names) or len(found) != len(assets):
+                  raise SystemExit("草稿存在非预期附件，停止发布。")
+              if found == set(names) and all(a["state"] == "uploaded" and a.get("digest") for a in assets):
+                  for a in assets:
+                      if any(a[k] != expected[a["name"]][k] for k in ("size", "digest")):
+                          raise SystemExit(f"{a['name']} 的 GitHub 校验失败，保留草稿。")
+                  break
+              time.sleep(3)
+          else:
+              raise SystemExit("未取得完整的 GitHub 附件摘要，保留草稿。")
+
+          subprocess.run(["gh", "release", "edit", tag, "--draft=false", "--latest"], check=True)

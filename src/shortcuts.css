@@ -1,0 +1,146 @@
+#keysDlg {
+  width: min(740px, 92vw);
+  height: min(710px, 91vh);
+  padding: 0;
+  overflow: hidden;
+  --key-columns: minmax(155px, 1fr) repeat(2, minmax(168px, 0.95fr));
+}
+#keysDlg[open] {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+}
+.keysHeading,
+.keysGroups,
+.keysNotice,
+.keysBottom,
+.keysCell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.keysHeading {
+  padding: 21px 24px 16px;
+  justify-content: space-between;
+}
+#keysDlg input[type='search'] {
+  width: 228px;
+}
+.keysGroups {
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+  padding: 0 24px;
+}
+.keysGroups button {
+  font-size: 13px;
+  padding: 5px 3px 9px;
+  color: var(--dim);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+}
+.keysGroups button[aria-pressed='true'] {
+  color: var(--mint);
+  border-color: var(--mint);
+}
+.keysColumns,
+.keysRow {
+  display: grid;
+  grid-template-columns: var(--key-columns);
+  gap: 12px;
+  align-items: center;
+  padding-inline: 24px;
+}
+.keysColumns {
+  padding-block: 9px;
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--dim);
+}
+.keysRows {
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.keysRow {
+  min-height: 46px;
+  border-bottom: 1px solid #303939;
+  font-size: 13px;
+}
+.keysRow:hover,
+.keysRow:focus-within {
+  background: #1d2b2a;
+}
+.keysCell {
+  gap: 4px;
+}
+.keysBind {
+  flex: 1;
+  background: #13191a;
+  border-color: #394444;
+  font:
+    13px/1.4 Consolas,
+    'Microsoft YaHei UI',
+    sans-serif;
+  min-height: 30px;
+}
+.keysBind.keysEmpty {
+  color: #95a6a3;
+  background: transparent;
+  border-style: dashed;
+  border-color: #435051;
+  font-size: 12px;
+}
+#keysDlg .keysBind.keysListening {
+  color: var(--mint);
+  border-color: var(--mint);
+  background: #17382d;
+}
+.keysClear {
+  min-height: 25px;
+  width: 25px;
+  padding: 0;
+  color: var(--dim);
+  background: transparent;
+  border-color: transparent;
+  font-size: 18px;
+}
+.keysClear:disabled {
+  visibility: hidden;
+}
+.keysClear:enabled:hover {
+  color: var(--red);
+}
+.keysNotice {
+  min-height: 49px;
+  padding: 7px 24px;
+  justify-content: space-between;
+  background: #151c1d;
+  color: var(--dim);
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+}
+.keysWarning,
+.keysMove {
+  color: var(--gold);
+}
+.keysNone {
+  padding: 60px 20px;
+  text-align: center;
+  color: var(--dim);
+}
+.keysBottom {
+  padding: 16px 24px;
+  border-top: 1px solid var(--line);
+}
+.keysBottom button {
+  min-width: 84px;
+}
+@media (max-height: 675px) {
+  .keysHeading,
+  .keysBottom {
+    padding-block: 12px;
+  }
+  .keysRow {
+    min-height: 41px;
+  }
+}

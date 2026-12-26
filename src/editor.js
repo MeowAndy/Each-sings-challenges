@@ -7,7 +7,24 @@ const $ = (id) => document.getElementById(id),
     return node;
   };
 const { clamp, round, fmt } = Model;
-const slot = (i) => (i < 4 ? '上' : '下') + ((i % 4) + 1);
+const count = () => p.people.length;
+const slot = (i) => (count() === 8 ? (i < 4 ? '上' : '下') + ((i % 4) + 1) : String(i + 1).padStart(2, '0'));
+const isHarmony = (i) => i > count();
+const owner = (i) => (isHarmony(i) ? i - count() - 1 : i);
+const harmonyRow = (i) => count() + 1 + i;
+const listFor = (i) => (isHarmony(i) ? p.people[owner(i)]?.harmony?.clips : p.rows[i]);
+function allRows() {
+  const order = [count()];
+  for (let i = 0; i < count(); i++) {
+    order.push(i);
+    if (p.people[i].harmony) order.push(harmonyRow(i));
+  }
+  return order;
+}
+function clearTiming(q) {
+  q.rows = Array.from({ length: q.people.length + 1 }, () => []);
+  for (const person of q.people) if (person.harmony) person.harmony.clips = [];
+}
 let p = Model.create(true),
   t = 72,
   row = 2,
@@ -28,11 +45,15 @@ let past = [],
   focusItem = null,
   activeKey = '',
   tipTimer,
-  editBefore;
-const duration = () => p.duration;
-const selected = () => p.rows[row][idx];
-const active = (i, v = t) => p.rows[i].find((c) => c.a <= v && v < c.b);
-const display = (i) => p.people[i].name || slot(i);
+  editingNode = null,
+  editAt = 0,
+  selectedLayer = 'avatars',
+  transitioning = false,
+  marker = null;
+const selected = () => listFor(row)?.[idx];
+const active = (i, v = t) => listFor(i)?.find((c) => c.a <= v && v < c.b);
+const display = (i) =>
+  isHarmony(i) ? p.people[owner(i)].harmony.name || '和声' : p.people[i]?.name || slot(i);
 const hasDialog = () => !!document.querySelector('dialog[open]');
 function note(s) {
   clearTimeout(tipTimer);
@@ -48,7 +69,7 @@ function fail(e) {
   );
   if (!$('error').open) $('error').showModal();
 }
-const guarded = new Set(['load', 'open', 'save', 'saveAs', 'template', 'new']);
+const guarded = new Set(['load', 'open', 'save', 'saveAs', 'template', 'new', 'defaultArt', 'original']);
 $('busy').oncancel = (e) => e.preventDefault();
 async function guard(fn) {
   if (working) return;
@@ -81,9 +102,31 @@ function modified(value = true) {
   }
   $('dirty').textContent = dirty ? '•' : '';
 }
+function snapshot(project = Model.copy(p)) {
+  return {
+    project,
+    bytes,
+    t,
+    person,
+    row,
+    idx,
+    selectedLayer,
+    panel: document.querySelector('[data-tab].active')?.dataset.tab || 'people',
+  };
+}
 function remember(s = Model.copy(p)) {
-  past.push(s);
+  editingNode = null;
+  past.push(snapshot(s));
   if (past.length > 60) past.shift();
+  // Snapshots share audio bytes and retain at most three recordings in the undo stack.
+  const recordings = new Set();
+  for (let i = past.length - 1; i >= 0; i--) {
+    if (past[i].bytes) recordings.add(past[i].bytes);
+    if (recordings.size > 3) {
+      past.splice(0, i + 1);
+      break;
+    }
+  }
   future = [];
   modified();
   historyButtons();
@@ -93,19 +136,40 @@ function historyButtons() {
   $('redo').disabled = !future.length;
 }
 async function undo(redo = false) {
-  if (drag || working) return;
+  if (drag || focusItem || working) return;
   const src = redo ? future : past,
     dest = redo ? past : future;
   if (!src.length) return;
   pause();
-  const q = src.at(-1);
-  await Stage.prepare(q);
-  dest.push(Model.copy(p));
-  p = src.pop();
-  t = clamp(t, 0, p.duration);
-  idx = Math.min(idx, p.rows[row].length - 1);
-  modified();
-  refreshAll();
+  editingNode = null;
+  marker = null;
+  await guard(async () => {
+    const state = src.at(-1);
+    await Stage.prepare(state.project);
+    const changeAudio = bytes !== state.bytes;
+    const sound = changeAudio
+      ? state.bytes?.length
+        ? await Soundtrack.load(state.bytes, state.project.audioName)
+        : null
+      : media;
+    if (changeAudio) await desktop.forget();
+    dest.push(snapshot());
+    src.pop();
+    if (changeAudio) {
+      media?.dispose();
+      media = sound;
+      bytes = state.bytes;
+    }
+    p = state.project;
+    ({ person, row, idx, selectedLayer } = state);
+    t = clamp(state.t, 0, p.duration);
+    if (!listFor(row)) row = person;
+    if (!selected()) idx = -1;
+    tab(state.panel);
+    modified();
+    refreshAll();
+    revealRow(row);
+  });
 }
 function tab(id) {
   $$('[data-tab]').forEach((b) => {
@@ -114,45 +178,63 @@ function tab(id) {
   });
 }
 function choose(i, c) {
+  if (!listFor(i)) return;
+  if (i !== row) marker = null;
   row = i;
-  idx = p.rows[i].indexOf(c);
-  if (i < 8) {
-    person = i;
+  idx = listFor(i).indexOf(c);
+  selectedLayer = i === count() ? 'lyric' : isHarmony(i) ? 'harmonies' : 'avatars';
+  if (i !== count()) {
+    person = owner(i);
     tab('people');
   } else tab('lyrics');
   sync();
   drawRows();
-  paint();
+  paint(true);
 }
 function selectRow(i) {
-  choose(i, active(i) || p.rows[i].find((c) => c.a < p.duration));
+  if (!count() && i !== count()) {
+    tab('people');
+    return;
+  }
+  choose(i, active(i) || listFor(i).find((c) => c.a < p.duration));
+  revealRow(i);
+}
+function revealRow(i) {
+  const sc = $('scroll'),
+    lane = $('lane' + i);
+  if (!lane || i === count()) return;
+  const pinned = $('scale').offsetHeight + $('wave').offsetHeight + $('lane' + count()).offsetHeight;
+  if (lane.offsetTop < sc.scrollTop + pinned) sc.scrollTop = lane.offsetTop - pinned;
+  else if (lane.offsetTop + lane.offsetHeight > sc.scrollTop + sc.clientHeight)
+    sc.scrollTop = lane.offsetTop + lane.offsetHeight - sc.clientHeight;
+  const item = $('members').children[owner(i)],
+    box = $('members');
+  if (item) {
+    if (item.offsetTop < box.scrollTop) box.scrollTop = item.offsetTop;
+    if (item.offsetTop + item.offsetHeight > box.scrollTop + box.clientHeight)
+      box.scrollTop = item.offsetTop + item.offsetHeight - box.clientHeight;
+  }
 }
 function trackInput(node, fn) {
-  node.addEventListener('focus', () => {
-    editBefore = Model.copy(p);
-  });
-  node.addEventListener('pointerdown', () => {
-    if (document.activeElement === node) editBefore = Model.copy(p);
-  });
-  let editing = false;
+  const end = () => {
+    if (editingNode === node) editingNode = null;
+  };
+  const text = node.matches('textarea,input[type=text],input:not([type])');
   node.addEventListener('input', () => {
-    if (!editing) {
-      remember(editBefore || Model.copy(p));
-      editing = true;
+    const now = performance.now();
+    if (editingNode !== node || (text && now - editAt > 700)) {
+      remember();
+      editingNode = node;
     }
+    editAt = now;
     fn(node.value);
   });
-  node.addEventListener('change', () => {
-    editing = false;
-    editBefore = null;
-  });
-  node.addEventListener('blur', () => {
-    editing = false;
-    editBefore = null;
-  });
+  node.addEventListener('change', end);
+  node.addEventListener('blur', end);
 }
 const bindings = [];
 const fonts = [
+  ...FontLibrary.list.map((f) => [f.name, f.family]),
   '微软雅黑',
   '楷体',
   '宋体',
@@ -186,23 +268,151 @@ function controls(id, getter, items) {
     if (type !== 'range') wrap.classList.add('simple');
     $(id).append(wrap);
     const update = (v) => {
-      output.textContent = v + '%';
+      output.textContent =
+        (typeof v === 'number' ? Number(v.toFixed(2)) : v) + (key === 'fadeMs' ? ' ms' : '%');
     };
     bindings.push(() => {
-      const v = getter()[key];
+      const obj = getter();
+      if (!obj) return;
+      const v = obj[key];
       input.value = v;
       update(v);
     });
+    const layer =
+      key === 'nameSize'
+        ? 'names'
+        : {
+            nameStyles: 'names',
+            harmonyStyles: 'harmonies',
+            bandStyles: 'band',
+            textStyles: 'lyric',
+            extraText: 'lyric',
+            sceneStyles: null,
+            crop: 'avatars',
+            faceStyles: 'avatars',
+          }[id];
+    input.addEventListener('focus', () => {
+      selectedLayer = layer;
+      showSelection();
+    });
     trackInput(input, (v) => {
+      selectedLayer = layer;
       getter()[key] = type === 'range' ? Number(v) : v;
+      if (key === 'corner') {
+        getter().dx = getter().dy = 0;
+        for (const f of bindings) f();
+      }
       update(v);
       paint(true);
     });
   }
 }
 const who = () => p.people[person];
+async function roster(change, index, harmony = false) {
+  if (working) return;
+  pause();
+  await guard(async () => {
+    const q = Model.copy(p);
+    change(q);
+    await Stage.prepare(q);
+    remember();
+    p = q;
+    person = clamp(index, 0, Math.max(0, count() - 1));
+    row = person;
+    idx = -1;
+    marker = null;
+    if (harmony) row = harmonyRow(person);
+    selectedLayer = harmony ? 'harmonies' : count() ? 'avatars' : null;
+    tab('people');
+    refreshAll();
+    revealRow(row);
+    if (harmony) {
+      $('harmonyPanel').open = true;
+      $('harmonyPanel').scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
+action('countOpen', () => {
+  $('count').value = count();
+  $('count').oninput();
+  $('rosterDlg').showModal();
+  $('count').select();
+});
+for (const n of [2, 4, 6, 8, 10, 12, 16, 20, 32]) {
+  const btn = el('button');
+  btn.textContent = n;
+  btn.onclick = () => {
+    $('count').value = n;
+    $('count').oninput();
+  };
+  $('quickCounts').append(btn);
+}
+$('count').oninput = () => {
+  const n = +$('count').value,
+    diff = n - count();
+  $('applyCount').disabled = !$('count').value || !Number.isInteger(n) || n < 0 || n > Model.MAX_PEOPLE;
+  $('countSummary').textContent = $('applyCount').disabled
+    ? '请输入 0 至 ' + Model.MAX_PEOPLE + ' 的整数'
+    : diff > 0
+      ? '新增 ' + diff + ' 位歌手'
+      : diff < 0
+        ? '移除末尾 ' + -diff + ' 位歌手'
+        : '当前 ' + count() + ' 人';
+};
+$('count').onkeydown = (e) => {
+  if (e.key === 'Enter') $('applyCount').click();
+};
+action('applyCount', async () => {
+  const n = +$('count').value;
+  if (
+    n < count() &&
+    !confirm('将移除最后 ' + (count() - n) + ' 位歌手的头像、姓名、和声及亮起时段，确认继续？')
+  )
+    return;
+  $('rosterDlg').close();
+  await roster((q) => Model.resize(q, n, $('autoLayout').checked), n > count() ? count() : person);
+});
+action('addMember', () => roster((q) => Model.resize(q, count() + 1, $('autoLayout').checked), count()));
+action('removeMember', async () => {
+  if (!count() || !confirm('移除“' + display(person) + '”的头像、姓名和全部相关时间段？可撤销。')) return;
+  await roster((q) => Model.remove(q, person, false), person);
+});
+action('arrange', () => roster((q) => Model.arrange(q), person));
+action('addHarmony', () => roster((q) => Model.addHarmony(q, person), person, true));
+action('removeHarmony', () => {
+  if (confirm('移除此人的和声头像与和声时间段？可撤销。'))
+    return roster((q) => (q.people[person].harmony = null), person);
+});
+action('selectHarmony', () => selectRow(harmonyRow(person)));
+action('harmonyArt', () => pickImage('harmony'));
+trackInput($('harmonyName'), (v) => {
+  const i = harmonyRow(person);
+  who().harmony.name = v;
+  $('head' + i).querySelector('b').textContent = display(i);
+  $('head' + i).title = display(person) + ' · ' + display(i);
+  if (row === i) $('chooseName').textContent = display(i);
+  selectedLayer = 'harmonies';
+  drawRows();
+  paint(true);
+});
+controls('harmonyStyles', () => who()?.harmony, [
+  [
+    'corner',
+    '叠放角落',
+    [
+      ['左上角', 'tl'],
+      ['右上角', 'tr'],
+      ['左下角', 'bl'],
+      ['右下角', 'br'],
+    ],
+  ],
+  ['size', '相对大小', 10, 100],
+  ['opacity', '不透明度', 0, 100],
+  ['dx', '水平偏移', -100, 100, 0.1],
+  ['dy', '垂直偏移', -100, 100, 0.1],
+]);
 controls('faceStyles', who, [
-  ['size', '头像大小', 5, 45, 0.1],
+  ['size', '头像大小', 1, 45, 0.1],
   ['opacity', '不透明度', 0, 100],
   ['nameSize', '姓名字号', 1, 12, 0.1],
 ]);
@@ -214,6 +424,14 @@ controls('crop', who, [
   ['y', '垂直位置', 0, 100, 0.1],
 ]);
 controls('nameStyles', who, [
+  [
+    'nameSide',
+    '姓名方向',
+    [
+      ['头像上方', 'top'],
+      ['头像下方', 'bottom'],
+    ],
+  ],
   ['nameFont', '姓名字体', fonts],
   ['nameColor', '文字颜色', 'color'],
   ['nameOpacity', '不透明度', 0, 100],
@@ -223,6 +441,8 @@ controls('nameStyles', who, [
 controls('textStyles', () => p.lyric, [
   ['font', '歌词字体', fonts],
   ['size', '歌词字号', 1, 20, 0.1],
+  ['width', '歌词区宽度', 1, 100],
+  ['height', '歌词区限高', 1, 100],
   ['color', '文字颜色', 'color'],
   [
     'align',
@@ -251,49 +471,135 @@ controls('bandStyles', () => p.band, [
 ]);
 controls('sceneStyles', () => p, [
   ['fog', '灰雾强度', 0, 100],
+  ['fadeMs', '明暗过渡', 0, 800, 10],
   ['bgOpacity', '背景不透明度', 0, 100],
   ['bgZoom', '背景缩放', 100, 300],
   ['bgX', '背景横移', -100, 100],
   ['bgY', '背景纵移', -100, 100],
 ]);
-for (let i = 0; i < 9; i++) {
-  const head = el('button');
-  head.id = 'head' + i;
-  if (i < 8) {
-    const member = el('button');
-    member.append(el('img'));
-    member.onclick = () => selectRow(i);
-    $('members').append(member);
-    head.innerHTML = '<span class="slot"></span><img alt=""><b></b><span class="lamp"></span>';
-    head.firstChild.textContent = slot(i);
-  } else {
-    head.className = 'words';
-    head.textContent = '歌词';
+function fontGallery(name) {
+  const target = name ? who() : p.lyric,
+    key = name ? 'nameFont' : 'font';
+  $('fontTitle').textContent = name ? '姓名字体库' : '歌词字体库';
+  $('fontCards').replaceChildren();
+  const sample =
+    (name ? who().name : selected()?.text || active(count())?.text)?.split('\n')[0] || '山湖之间的歌';
+  for (const f of FontLibrary.list) {
+    const btn = el('button'),
+      description = el('small'),
+      title = el('b'),
+      style = el('em'),
+      preview = el('span');
+    title.textContent = f.name;
+    style.textContent = f.style;
+    description.append(title, style);
+    preview.style.fontFamily = f.family;
+    preview.textContent = sample;
+    btn.append(description, preview);
+    btn.classList.toggle('active', target[key] === f.family);
+    btn.onclick = () => {
+      if (target[key] !== f.family) {
+        remember();
+        target[key] = f.family;
+      }
+      selectedLayer = name ? 'names' : 'lyric';
+      $('fontDlg').close();
+      sync();
+      paint(true);
+    };
+    $('fontCards').append(btn);
   }
-  head.onclick = () => selectRow(i);
-  $('heads').append(head);
-  const lane = el('div', i === 8 ? 'lane lyr' : 'lane');
-  lane.id = 'lane' + i;
-  lane.dataset.row = i;
-  $('tracks').append(lane);
+  $('fontDlg').showModal();
 }
+action('nameLibrary', () => fontGallery(true));
+action('lyricLibrary', () => fontGallery(false));
+let shapeKey = '';
+function buildTracks() {
+  const order = allRows(),
+    key = order.join(',');
+  if (key === shapeKey) return;
+  shapeKey = key;
+  $('members').replaceChildren();
+  $$('#heads button, #tracks .lane').forEach((e) => e.remove());
+  for (const i of order) {
+    const head = el('button');
+    head.id = 'head' + i;
+    if (i === count()) {
+      head.className = 'words';
+      head.textContent = '歌词';
+    } else {
+      if (!isHarmony(i)) {
+        const member = el('button');
+        member.append(el('img'));
+        member.onclick = () => selectRow(i);
+        $('members').append(member);
+      } else head.className = 'harmonyHead';
+      head.innerHTML = '<span class="slot"></span><img alt=""><b></b><span class="lamp"></span>';
+      head.firstChild.textContent = isHarmony(i) ? '和' : slot(i);
+    }
+    head.onclick = () => selectRow(i);
+    $('heads').append(head);
+    const lane = el('div', i === count() ? 'lane lyr' : isHarmony(i) ? 'lane harmonyLane' : 'lane');
+    lane.id = 'lane' + i;
+    lane.dataset.row = i;
+    $('tracks').append(lane);
+  }
+}
+const scroller = $('scroll');
+// Leave the same room for the horizontal scrollbar on both sides of the timeline.
+new ResizeObserver(() => {
+  $('heads').style.paddingBottom = Math.max(0, scroller.offsetHeight - scroller.clientHeight) + 'px';
+  $('heads').scrollTop = scroller.scrollTop;
+}).observe(scroller);
+scroller.addEventListener('scroll', () => {
+  $('heads').scrollTop = scroller.scrollTop;
+});
+$('heads').addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    scroller.scrollTop += e.deltaY;
+  },
+  { passive: false }
+);
 function sync() {
-  const c = selected();
-  $('kind').textContent = row === 8 ? '歌词区间' : '亮起区间';
+  buildTracks();
+  const c = selected(),
+    isText = row === count();
+  $('personCount').textContent = count() + ' 人';
+  $('removeMember').disabled = !count();
+  $('addMember').disabled = count() >= Model.MAX_PEOPLE;
+  $('arrange').disabled = !count();
+  $('personPanel').hidden = !count();
+  $('noPeople').hidden = !!count();
+  $('kind').textContent = isText ? '歌词区间' : isHarmony(row) ? '和声区间' : '亮起区间';
   $('measure').textContent = c ? round(c.b - c.a) + ' s' : '新建';
-  $('who').hidden = row === 8;
-  if (row < 8) $('who').src = who().art;
-  $('chooseName').textContent = row === 8 ? '歌词' : display(row);
-  $('slot').textContent = row === 8 ? '单句' : slot(row) + ' · 头像';
+  $('who').hidden = isText;
+  if (!isText) $('who').src = isHarmony(row) ? who().harmony.art : who().art;
+  $('chooseName').textContent = isText ? '歌词' : display(row);
+  $('slot').textContent = isText ? '单句' : slot(person) + (isHarmony(row) ? ' · 和声' : ' · 头像');
+
   const start = Math.min(t, Math.max(0, p.duration - 0.1));
   $('a').value = c?.a ?? round(start);
   $('b').value = c?.b ?? round(Math.min(p.duration, start + 5));
   $('apply').textContent = c ? '应用时间' : '添加区间';
   $('drop').disabled = !c;
-  $('words').disabled = !(c && row === 8);
-  $('words').value = row === 8 && c ? c.text : '';
+  $('words').disabled = !(c && row === count());
+  $('words').value = row === count() && c ? c.text : '';
   $('place').textContent = slot(person);
-  $('name').value = who().name;
+  $('name').value = who()?.name || '';
+  const h = who()?.harmony;
+  $('addHarmony').hidden = !!h;
+  $('harmonyPanel').hidden = !h;
+  if (h) {
+    if (isHarmony(row)) $('harmonyPanel').open = true;
+    $('harmonyName').value = h.name;
+    if ($('harmonyFace').getAttribute('src') !== h.art) $('harmonyFace').src = h.art;
+    $('harmonyHint').textContent = h.clips.length
+      ? '独立亮起。清空紫色区间后恢复跟随。'
+      : '当前跟随主唱。拖出紫色区间可单独亮起。';
+  }
+  markStatus();
   for (const [i, u] of p.people.entries()) {
     const head = $('head' + i),
       member = $('members').children[i];
@@ -304,6 +610,13 @@ function sync() {
     member.classList.toggle('active', person === i);
     member.title = slot(i) + ' ' + display(i);
     head.querySelector('b').textContent = display(i);
+    if (u.harmony) {
+      const h = $('head' + harmonyRow(i));
+      if (h.querySelector('img').getAttribute('src') !== u.harmony.art)
+        h.querySelector('img').src = u.harmony.art;
+      h.querySelector('b').textContent = display(harmonyRow(i));
+      h.title = display(i) + ' · ' + display(harmonyRow(i));
+    }
   }
   $('project').value = p.title;
   $('ratio').value = p.ratio;
@@ -320,20 +633,36 @@ function sync() {
 }
 $$('[data-tab]').forEach(
   (b) =>
-    (b.onclick = () =>
-      b.dataset.tab === 'scene' ? tab('scene') : selectRow(b.dataset.tab === 'people' ? person : 8))
+    (b.onclick = () => {
+      const id = b.dataset.tab;
+      if (id === 'scene' || (id === 'people' && !count())) {
+        tab(id);
+        selectedLayer = null;
+        showSelection();
+      } else selectRow(id === 'people' ? person : count());
+    })
 );
+for (const [id, layer] of [
+  ['name', 'names'],
+  ['harmonyName', 'harmonies'],
+  ['words', 'lyric'],
+]) {
+  $(id).onfocus = () => {
+    selectedLayer = layer;
+    showSelection();
+  };
+}
 trackInput($('name'), (v) => {
   who().name = v;
   $('members').children[person].title = slot(person) + ' ' + display(person);
   $('head' + person).querySelector('b').textContent = display(person);
-  $('chooseName').textContent = display(person);
+  if (row === person) $('chooseName').textContent = display(person);
   drawRows();
   paint(true);
 });
 trackInput($('project'), (v) => (p.title = v));
 trackInput($('words'), (v) => {
-  if (row === 8 && selected()) {
+  if (row === count() && selected()) {
     selected().text = v;
     drawRows();
     paint(true);
@@ -344,7 +673,7 @@ action('nameBatch', () => {
   for (const u of p.people)
     for (const k of ['nameFont', 'nameSize', 'nameColor', 'nameOpacity']) u[k] = who()[k];
   paint(true);
-  note('已将姓名样式应用到八人');
+  note('已将姓名样式应用到所有人');
 });
 function fitStage() {
   const host = $('screen'),
@@ -366,24 +695,35 @@ function paint(force = false) {
   $('end').textContent = '/ ' + fmt(p.duration, 1);
   $('cursor').style.left = (t / p.duration) * 100 + '%';
   $('split').disabled = !(selected() && t - selected().a >= 0.001 && selected().b - t >= 0.001);
-  const indices = p.rows.map((r) => r.findIndex((c) => t >= c.a && t < c.b));
+  const order = allRows(),
+    indices = order.map((i) => listFor(i).findIndex((c) => t >= c.a && t < c.b));
   const key = indices.join(',');
-  if (!force && activeKey === key) return;
+  const animate = Model.transitioning(p, t),
+    redraw = animate || transitioning;
+  transitioning = animate;
+  if (!force && activeKey === key) {
+    if (redraw && ready) Stage.draw($('stage'), p, t);
+    return;
+  }
   activeKey = key;
   const current = [];
-  for (let i = 0; i < 9; i++) {
-    if (i < 8) {
-      $('head' + i).lastChild.classList.toggle('on', indices[i] >= 0);
-      if (indices[i] >= 0) current.push(display(i));
+  order.forEach((i, k) => {
+    if (i !== count()) {
+      const lit = indices[k] >= 0 || (isHarmony(i) && !listFor(i).length && !!active(owner(i)));
+      $('head' + i).lastChild.classList.toggle('on', lit);
+      if (lit) current.push(display(i));
     }
     const lane = $('lane' + i);
     lane.querySelector('.lit')?.classList.remove('lit');
-    lane.querySelector('[data-idx="' + indices[i] + '"]')?.classList.add('lit');
-  }
+    lane.querySelector('[data-idx="' + indices[k] + '"]')?.classList.add('lit');
+  });
   $('now').textContent = current.length ? '亮起　' + current.join('、') : '全部蒙灰';
   $('now').classList.toggle('none', !current.length);
   $('now').title = $('now').textContent;
-  if (ready) Stage.draw($('stage'), p, t);
+  if (ready) {
+    Stage.draw($('stage'), p, t);
+    showSelection();
+  }
 }
 function seek(x) {
   t = clamp(round(x), 0, p.duration);
@@ -400,6 +740,7 @@ function pause() {
   playing = false;
   cancelAnimationFrame(raf);
   media?.player.pause();
+  showSelection();
   $('playIcon').setAttribute('d', 'M7 4v16l13-8Z');
 }
 function play() {
@@ -409,6 +750,7 @@ function play() {
   }
   if (t >= p.duration) seek(0);
   playing = true;
+  showSelection();
   $('highlight').hidden = true;
   $('playIcon').setAttribute('d', 'M6 5h4v14H6zM14 5h4v14h-4z');
   base = performance.now() - t * 1000;
@@ -441,7 +783,8 @@ function play() {
 }
 function drawRows() {
   activeKey = '';
-  p.rows.forEach((list, i) => {
+  allRows().forEach((i) => {
+    const list = listFor(i);
     const lane = $('lane' + i);
     lane.replaceChildren();
     lane.classList.toggle('active', i === row);
@@ -452,7 +795,7 @@ function drawRows() {
       node.dataset.idx = j;
       node.style.left = (c.a / p.duration) * 100 + '%';
       node.style.width = ((Math.min(c.b, p.duration) - c.a) / p.duration) * 100 + '%';
-      const text = i === 8 ? c.text : display(i);
+      const text = i === count() ? c.text : display(i);
       node.title = text + '  ' + fmt(c.a, 3) + ' – ' + fmt(c.b, 3);
       const label = el('span');
       label.textContent = text;
@@ -512,13 +855,13 @@ function chooseAt(i, c) {
   followPlayhead();
 }
 function sortRow() {
-  p.rows[row].sort((a, b) => a.a - b.a);
+  listFor(row).sort((a, b) => a.a - b.a);
 }
 function deleteClip() {
   if (!selected()) return;
   pause();
   remember();
-  p.rows[row].splice(idx, 1);
+  listFor(row).splice(idx, 1);
   choose(row, null);
 }
 action('apply', () => {
@@ -526,14 +869,14 @@ action('apply', () => {
     b = round(+$('b').value);
   if (!$('a').value || !$('b').value || a < 0 || b > p.duration || b <= a)
     return note('请输入有效起止时间，结束不能超过 ' + p.duration + ' 秒。');
-  if (p.rows[row].some((v, j) => idx !== j && a < v.b && b > v.a))
+  if (listFor(row).some((v, j) => idx !== j && a < v.b && b > v.a))
     return note('同一条轨道的时间不能重叠，请先移动相邻区间。');
   pause();
   remember();
   let c = selected();
   if (!c) {
-    c = row === 8 ? { text: '新歌词' } : {};
-    p.rows[row].push(c);
+    c = row === count() ? { text: '新歌词' } : {};
+    listFor(row).push(c);
   }
   Object.assign(c, { a, b });
   sortRow();
@@ -547,7 +890,7 @@ action('split', () => {
   remember();
   const next = { ...c, a: v };
   c.b = v;
-  p.rows[row].splice(idx + 1, 0, next);
+  listFor(row).splice(idx + 1, 0, next);
   chooseAt(row, next);
 });
 action('drop', deleteClip);
@@ -556,10 +899,48 @@ action('redo', () => undo(true));
 action('clear', () => {
   pause();
   remember();
-  for (let i = 0; i < 8; i++) p.rows[i] = [];
+  marker = null;
+  for (const i of allRows()) if (i !== count()) listFor(i).length = 0;
   choose(person, null);
-  note('八人亮起区间已清空，歌词保留。可撤销。');
+  note('已清空所有亮起区间，歌词保留。可撤销。');
 });
+function markStatus() {
+  const button = $('mark');
+  button.hidden = row === count();
+  button.classList.toggle('recording', marker !== null);
+  const label = Shortcuts.label('mark');
+  button.textContent =
+    marker === null ? '开始亮起' + (label ? '  (' + label + ')' : '') : '结束亮起 · ' + fmt(marker, 2);
+}
+function mark() {
+  if (row === count()) return note('请先选择一条歌手或和声轨。');
+  if (marker === null) {
+    marker = round(t);
+    markStatus();
+    return;
+  }
+  let a = Math.min(marker, round(t)),
+    b = Math.max(marker, round(t));
+  marker = null;
+  markStatus();
+  if (b - a < 0.001) return note('已取消标记');
+  const clips = listFor(row);
+  remember();
+  for (let i = clips.length - 1; i >= 0; i--) {
+    const c = clips[i];
+    if (c.b < a || c.a > b) continue;
+    a = Math.min(c.a, a);
+    b = Math.max(c.b, b);
+    clips.splice(i, 1);
+  }
+  const c = { a, b };
+  clips.push(c);
+  sortRow();
+  choose(row, c);
+  revealRow(row);
+}
+action('mark', mark);
+window.addEventListener('shortcutschange', markStatus);
 action('play', play);
 action('home', () => {
   pause();
@@ -575,6 +956,7 @@ const snap = (v) => clamp(round(Math.round(v * 100) / 100), 0, p.duration);
 tracks.onpointerdown = (e) => {
   if (e.button !== 0 || drag || working) return;
   e.preventDefault();
+  document.activeElement?.blur();
   pause();
   const x = xTime(e),
     lane = e.target.closest('.lane'),
@@ -586,11 +968,11 @@ tracks.onpointerdown = (e) => {
     return;
   }
   const i = +lane.dataset.row,
-    c = p.rows[i][Number(block?.dataset.idx)];
+    c = listFor(i)[Number(block?.dataset.idx)];
   const type = !c ? 'new' : e.target.matches('.start') ? 'start' : e.target.matches('.end') ? 'end' : 'move';
   const a = c?.a ?? snap(x),
     b = c?.b ?? a;
-  const others = p.rows[i].filter((y) => y !== c);
+  const others = listFor(i).filter((y) => y !== c);
   const lo = Math.max(0, ...others.filter((v) => v.b <= a).map((v) => v.b));
   const hi = Math.min(p.duration, ...others.filter((v) => v.a >= b).map((v) => v.a));
   if (!c) seek(a);
@@ -614,8 +996,8 @@ tracks.onpointermove = (e) => {
     b = clamp(Math.max(g.a, y), g.lo, g.hi);
     if (b - a < 0.001) return;
     if (!g.c) {
-      g.c = row === 8 ? { text: '新歌词' } : {};
-      p.rows[row].push(g.c);
+      g.c = row === count() ? { text: '新歌词' } : {};
+      listFor(row).push(g.c);
     }
   } else if (g.type === 'start') {
     a = clamp(y, g.lo, b - 0.001);
@@ -629,7 +1011,7 @@ tracks.onpointermove = (e) => {
   g.moved = true;
   Object.assign(g.c, { a: round(a), b: round(b) });
   sortRow();
-  idx = p.rows[row].indexOf(g.c);
+  idx = listFor(row).indexOf(g.c);
   drawRows();
   sync();
   seek(g.type === 'move' ? x : g.type === 'start' ? a : b - 0.001);
@@ -645,7 +1027,7 @@ tracks.onpointerup = (e) => {
     remember(g.old);
     seek(g.c.a);
   } else if (g.c) seek(clamp(snap(xTime(e)), g.c.a, g.c.b - 0.001));
-  if (row === 8 && g.c) {
+  if (row === count() && g.c) {
     $('words').focus();
     $('words').select();
   }
@@ -671,11 +1053,11 @@ action('fit', () => {
   $('zoom').oninput();
 });
 $('resize').onpointerdown = (e) => {
-  const h = $('lane0').getBoundingClientRect().height,
+  const h = $('lane' + count()).getBoundingClientRect().height,
     yy = e.clientY;
   $('resize').setPointerCapture(e.pointerId);
   $('resize').onpointermove = (ev) => {
-    const max = (innerHeight - 435) / 9;
+    const max = (innerHeight - 400) / 9;
     document.body.style.setProperty('--lane', clamp(h + (yy - ev.clientY) / 9, 18, Math.min(70, max)) + 'px');
   };
   $('resize').onlostpointercapture = () => ($('resize').onpointermove = null);
@@ -689,18 +1071,37 @@ function hit(e) {
   const [x, y] = pos(e),
     c = $('stage'),
     boxes = Stage.layout(c, p, t);
-  const inside = (b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
-  for (const type of ['names', 'avatars']) {
+  const inside = (b) => b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+  for (const type of ['names', 'harmonies', 'avatars']) {
     const i = boxes[type].findLastIndex(inside);
     if (i >= 0) return { type, i, box: boxes[type][i] };
   }
   for (const type of ['lyric', 'band'])
-    if (inside(boxes[type]) && (type === 'band' || active(8))) return { type, box: boxes[type] };
+    if (inside(boxes[type]) && (type === 'band' || active(count()))) return { type, box: boxes[type] };
   return null;
 }
-function outline(item) {
-  const hi = $('highlight'),
-    c = $('stage');
+function showSelection() {
+  const layer = selectedLayer;
+  let box = null;
+  if (!playing && ready && layer) {
+    const b = Stage.layout($('stage'), p, t)[layer];
+    box = Array.isArray(b) ? b[person] : b;
+    if (layer === 'lyric' && !active(count())) {
+      const l = p.lyric,
+        canvas = $('stage');
+      box = {
+        x: ((l.x - l.width / 2) * canvas.width) / 100,
+        y: ((l.y - l.height / 2) * canvas.height) / 100,
+        w: (l.width * canvas.width) / 100,
+        h: (l.height * canvas.height) / 100,
+      };
+    }
+  }
+  $('selection').dataset.layer = layer || '';
+  outline(box ? { type: layer, box } : null, $('selection'));
+}
+function outline(item, hi = $('highlight')) {
+  const c = $('stage');
   if (!item || playing) {
     hi.hidden = true;
     return;
@@ -713,7 +1114,7 @@ function outline(item) {
     top: c.offsetTop + k * b.y + 'px',
     width: k * b.w + 'px',
     height: k * b.h + 'px',
-    borderRadius: item.type === 'avatars' ? '50%' : '0',
+    borderRadius: ['avatars', 'harmonies'].includes(item.type) ? '50%' : '2px',
   });
 }
 const stage = $('stage');
@@ -723,16 +1124,21 @@ stage.onpointerdown = (e) => {
   const item = hit(e);
   if (!item) {
     tab('scene');
+    selectedLayer = null;
+    showSelection();
     return;
   }
-  if (item.i !== undefined) selectRow(item.i);
+  if (item.i !== undefined) selectRow(item.type === 'harmonies' ? harmonyRow(item.i) : item.i);
   else {
-    selectRow(8);
+    selectRow(count());
     if (item.type === 'band') $('bandStyles').parentElement.open = true;
   }
   if (item.type === 'names') $('nameStyles').parentElement.open = true;
-  const o = item.i !== undefined ? who() : p[item.type];
-  const keys = item.type === 'names' ? ['dx', 'dy'] : ['x', 'y'];
+  selectedLayer = item.type;
+  showSelection();
+  outline(null);
+  const o = item.type === 'harmonies' ? who().harmony : item.i !== undefined ? who() : p[item.type];
+  const keys = ['names', 'harmonies'].includes(item.type) ? ['dx', 'dy'] : ['x', 'y'];
   focusItem = {
     item,
     id: e.pointerId,
@@ -757,7 +1163,7 @@ stage.onpointermove = (e) => {
   if (!g.moved && Math.abs(delta[0]) + Math.abs(delta[1]) < 0.4) return;
   g.moved = true;
   for (let i = 0; i < 2; i++) {
-    const isName = g.item.type === 'names';
+    const isName = ['names', 'harmonies'].includes(g.item.type);
     g.o[g.keys[i]] = clamp(round(g.initial[i] + delta[i]), isName ? -100 : 0, 100);
   }
   for (const fn of bindings) fn();
@@ -823,47 +1229,59 @@ async function imageSource(file, isBg) {
 let target = 0;
 function pickImage(n) {
   target = n;
-  $('img').multiple = n === 8;
+  $('img').multiple = n === 'multi';
   $('img').click();
 }
 action('avatar', () => pickImage(person));
-action('multi', () => pickImage(8));
+action('multi', () => pickImage('multi'));
 action('background', () => pickImage(-1));
 async function updateArt(next) {
   await Stage.prepare(next);
   remember();
+  const changed = next.people.length !== count();
   p = next;
-  sync();
-  paint(true);
+  if (changed) {
+    selectedLayer = 'avatars';
+    marker = null;
+    row = person = 0;
+    idx = -1;
+    tab('people');
+  }
+  refreshAll();
 }
 $('img').onchange = async (e) =>
   guard(async () => {
     try {
-      const files = [...e.target.files].slice(0, 8),
+      const files = [...e.target.files],
         n = target;
       e.target.value = '';
       if (!files.length) return;
+      if (files.length > Model.MAX_PEOPLE) throw Error('单次最多支持 ' + Model.MAX_PEOPLE + ' 张头像。');
       pause();
       const q = Model.copy(p);
-      if (n === -1)
+      if (n === 'multi' && files.length > count()) Model.resize(q, files.length, $('autoLayout').checked);
+      if (n === 'harmony') {
+        q.people[person].harmony.art = await imageSource(files[0], false);
+        selectedLayer = 'harmonies';
+      } else if (n === -1)
         Object.assign(q, { background: await imageSource(files[0], true), bgZoom: 100, bgX: 0, bgY: 0 });
       else
         for (const [i, file] of files.entries())
-          Object.assign(q.people[n === 8 ? i : n], {
+          Object.assign(q.people[n === 'multi' ? i : n], {
             art: await imageSource(file, false),
             zoom: 100,
             panX: 0,
             panY: 0,
           });
       await updateArt(q);
-      note(n === 8 ? '已从上排第一位起按顺序替换 ' + files.length + ' 张头像' : '图片已替换');
+      note(n === 'multi' ? '已从上排第一位起按顺序替换 ' + files.length + ' 张头像' : '图片已替换');
     } catch (err) {
       fail(err);
     }
   });
 action('defaultArt', () => {
   const q = Model.copy(p);
-  Object.assign(q.people[person], { art: Stage.defaults().avatars[person], zoom: 100, panX: 0, panY: 0 });
+  Object.assign(q.people[person], { art: Stage.defaults().avatars[person % 8], zoom: 100, panX: 0, panY: 0 });
   return updateArt(q);
 });
 action('original', () => {
@@ -888,18 +1306,18 @@ $('lrc').onchange = async (e) => {
     const lines = Model.parseLrc(raw, p.duration);
     if (lines.length > 15000 || !lines.length)
       throw Error('请使用带时间标签的 LRC 歌词，确认时间在项目时长范围内。');
-    if (p.rows[8].length && !confirm('替换现有歌词？头像时间不受影响。')) return;
+    if (p.rows[count()].length && !confirm('替换现有歌词？头像时间不受影响。')) return;
     pause();
     remember();
-    p.rows[8] = lines;
-    chooseAt(8, lines[0]);
+    p.rows[count()] = lines;
+    chooseAt(count(), lines[0]);
     note('已导入 ' + lines.length + ' 句歌词');
   } catch (err) {
     fail(err);
   }
 };
 
-async function replaceProject(q, data, sound, changed = false) {
+async function replaceProject(q, data, sound, changed = false, preserveHistory = false) {
   pause();
   ready = false;
   media?.dispose();
@@ -909,9 +1327,15 @@ async function replaceProject(q, data, sound, changed = false) {
   t = 0;
   idx = -1;
   row = person = 0;
-  past = [];
-  future = [];
+  selectedLayer = count() ? 'avatars' : null;
+  marker = null;
+  editingNode = null;
+  if (!preserveHistory) {
+    past = [];
+    future = [];
+  }
   tab('people');
+  $('scroll').scrollTop = 0;
   $('zoom').value = 1;
   tracks.style.width = '100%';
   $('scroll').scrollLeft = 0;
@@ -933,9 +1357,9 @@ action('load', async () => {
   const file = await desktop.audio();
   if (!file) return;
   if (
-    (p.rows.some((v) => v.length) || media) &&
+    (allRows().some((i) => listFor(i).length) || media) &&
     !confirm(
-      '导入新歌曲会清空原来的亮起区间、歌词和撤销记录，保留画面、头像与人名。已保存的原工程不会被覆盖。继续吗？'
+      '导入新歌曲会清空亮起区间和歌词，保留画面、头像与姓名。可撤销，已保存的原工程不会被覆盖。继续吗？'
     )
   )
     return;
@@ -948,9 +1372,10 @@ action('load', async () => {
   q.title = file.name.replace(/\.[^.]+$/, '').slice(0, 70);
   q.duration = round(next.duration);
   q.audioName = file.name;
-  q.rows = Array.from({ length: 9 }, () => []);
+  clearTiming(q);
   await desktop.forget();
-  await replaceProject(q, file.bytes, next, true);
+  remember();
+  await replaceProject(q, file.bytes, next, true, true);
   note('已导入歌曲，时长 ' + fmt(q.duration, 2));
 });
 action('open', async () => {
@@ -960,7 +1385,7 @@ action('open', async () => {
   if (!file) return;
   const q = Model.parse(file.project);
   if (file.template) {
-    q.rows = Array.from({ length: 9 }, () => []);
+    clearTiming(q);
     q.audioName = '';
     q.duration = 120;
     q.title = '新建工程';
@@ -977,9 +1402,9 @@ async function save(as, template) {
   const q = Model.copy(p);
   if (template) {
     q.audioName = '';
-    q.title = '八人排版模板';
+    q.title = q.people.length + '人排版模板';
     q.duration = 120;
-    q.rows = Array.from({ length: 9 }, () => []);
+    clearTiming(q);
   }
   const file = await desktop.save({
     project: Model.portable(q),
@@ -1099,37 +1524,28 @@ action('render', async () => {
     $('render').disabled = false;
   }
 });
-document.addEventListener('keydown', (e) => {
-  if (hasDialog() || working || drag || focusItem || !ready) return;
-  const typing = e.target.matches('input,textarea,select');
-  if (e.ctrlKey) {
-    const k = e.key.toLowerCase();
-    if (typing && ['z', 'y'].includes(k)) return;
-    const id = { s: e.shiftKey ? 'saveAs' : 'save', o: 'open', e: 'export', z: 'undo', y: 'redo', n: 'new' }[
-      k
-    ];
-    if (id) {
-      e.preventDefault();
-      if (typing) e.target.blur();
-      $(id).click();
+Shortcuts.init({
+  blocked: () => working || !ready || !!focusItem || !!drag,
+  run(id) {
+    if (id === 'lyrics') return selectRow(count());
+    if (id === 'previous' || id === 'next') {
+      const order = allRows();
+      return selectRow(order[clamp(order.indexOf(row) + (id === 'next' ? 1 : -1), 0, order.length - 1)]);
     }
-    return;
-  }
-  if (typing) return;
-  if (e.code === 'Space') {
-    e.preventDefault();
-    play();
-  } else if (e.key === 'Delete' || e.key === 'Backspace') {
-    e.preventDefault();
-    deleteClip();
-  } else if (e.key === 'Home') $('home').click();
-  else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-    e.preventDefault();
-    pause();
-    seek(t + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 0.1 : 1));
-    followPlayhead();
-  } else if (e.code === 'KeyF' || (e.code === 'Escape' && document.querySelector('main.large')))
-    $('enlarge').click();
+    if (id === 'zoomIn' || id === 'zoomOut') {
+      const z = $('zoom');
+      z.value = +z.value + (id === 'zoomIn' ? 0.5 : -0.5);
+      return z.oninput();
+    }
+    const delta = { back: -1, forward: 1, stepBack: -0.1, stepForward: 0.1 }[id];
+    if (delta) {
+      pause();
+      seek(t + delta);
+      followPlayhead();
+      return;
+    }
+    $(id)?.click();
+  },
 });
 new ResizeObserver(() => {
   fitStage();
@@ -1138,7 +1554,7 @@ new ResizeObserver(() => {
 (async () => {
   $('highlight').hidden = true;
   $('version').textContent = 'v' + (await desktop.info()).version;
-  await Stage.prepare(p);
+  await Promise.all([Stage.prepare(p), FontLibrary.loadAll()]);
   ready = true;
   tab('people');
   refreshAll();

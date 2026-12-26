@@ -193,6 +193,15 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('#song').textContent.includes('测试信号'));
     assert.equal(await page.locator('#tracks .clip').count(), 0);
     assert.equal(Number(await page.inputValue('#duration')), 2.5);
+    // This scenario verifies exact on/off frames. tests/fade.cjs additionally
+    // verifies interpolated transitions in both the preview and the MP4.
+    await click('[data-tab=scene]');
+    await page.locator('#sceneStyles-fadeMs').evaluate((control) => {
+      control.value = '0';
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    assert.equal(await page.evaluate(() => p.fadeMs), 0);
     await add(2, 0.4, 1.8);
     await add(8, 0.7, 1.6);
     await page.fill('#words', lyric);
@@ -203,6 +212,7 @@ async function main() {
     await waitForFile(files.escproj);
     const saved = await readProject(files.escproj);
     assert.equal(saved.template, false);
+    assert.equal(saved.project.fadeMs, 0);
     assert.deepEqual(saved.audio, fs.readFileSync(files.wav));
     assert.deepEqual(saved.project.rows[2], [{ a: 0.4, b: 1.8 }]);
     assert.deepEqual(saved.project.rows[8], [{ a: 0.7, b: 1.6, text: lyric }]);
@@ -211,6 +221,7 @@ async function main() {
     await waitForFile(files.esctpl);
     const preset = await readProject(files.esctpl);
     assert.equal(preset.template, true);
+    assert.equal(preset.project.fadeMs, 0);
     assert.equal(preset.audio, null);
     assert.equal(preset.project.rows.flat().length, 0);
     assert.deepEqual(preset.project.people, saved.project.people);
@@ -226,6 +237,7 @@ async function main() {
     await page.waitForSelector(clip(2));
     await click(clip(8));
     assert.equal(await page.inputValue('#words'), lyric);
+    assert.equal(await page.evaluate(() => p.fadeMs), 0);
     assert.equal(Number(await page.inputValue('#duration')), 2.5);
     assert.match(await page.innerText('#song'), /测试信号/);
     console.log('Embedded audio, timeline, lyrics, template and project reopen passed.');

@@ -11,6 +11,9 @@
     <script defer src="model.js"></script>
     <script defer src="stage.js"></script>
     <script defer src="audio.js"></script>
+    <link rel="stylesheet" href="shortcuts.css" />
+    <script defer src="fonts.js"></script>
+    <script defer src="shortcuts.js"></script>
     <script defer src="editor.js"></script>
   </head>
   <body>
@@ -22,6 +25,7 @@
       <nav>
         <button id="new">新建</button><button id="open">打开</button><button id="save">保存</button
         ><button id="saveAs">另存为</button><button id="template">存为模板</button>
+        <button id="keySettings">快捷键</button>
       </nav>
       <div class="grow"></div>
       <span id="dirty"></span><input id="project" maxlength="70" aria-label="工程名" title="修改工程名" />
@@ -59,6 +63,7 @@
           <button id="apply">应用时间</button><button class="danger" id="drop">删除这段</button>
         </div>
         <button id="split">在播放头处分割</button>
+        <button id="mark">开始亮起</button>
         <div class="tip">拖动空白处添加区间，拖边缘改起止，拖色块中间平移。</div>
       </aside>
       <section id="viewer">
@@ -76,7 +81,8 @@
         </div>
         <div id="screen">
           <canvas id="stage"></canvas>
-          <div id="highlight"></div>
+          <div id="highlight" hidden></div>
+          <div id="selection" hidden></div>
         </div>
       </section>
       <aside class="right">
@@ -85,29 +91,58 @@
           ><button data-tab="scene">画面</button>
         </div>
         <section id="people">
-          <div id="members"></div>
-          <div class="row">
-            <label class="inline"
-              ><span id="place"></span><input id="name" maxlength="30" aria-label="姓名" /></label
-            ><button id="avatar">替换头像</button>
+          <div class="rosterBar">
+            <button id="countOpen" title="设置总人数"><b id="personCount">8 人</b> ▾</button>
+            <button id="addMember" class="link">＋ 添加</button>
+            <button id="removeMember" class="link danger">删除</button>
+            <button id="arrange" class="link" title="按当前人数重新排列头像和人名">自动排列</button>
           </div>
-          <div id="faceStyles"></div>
-          <details>
-            <summary>圆形裁切与位置</summary>
-            <div id="crop"></div>
-          </details>
-          <details>
-            <summary>姓名样式与位置</summary>
-            <div id="nameStyles"></div>
-            <button id="nameBatch">姓名样式应用到八人</button>
-          </details>
-          <div class="pair">
-            <button id="multi">批量换头像</button><button id="defaultArt">恢复插画</button>
+          <div id="members"></div>
+          <div id="noPeople" hidden>当前没有歌手。点击“添加”或设置总人数。</div>
+          <div id="personPanel">
+            <div class="row">
+              <label class="inline"
+                ><span id="place"></span><input id="name" maxlength="30" aria-label="姓名" /></label
+              ><button id="avatar">替换头像</button>
+            </div>
+            <div id="faceStyles"></div>
+            <button id="addHarmony">＋ 添加和声头像</button>
+            <details id="harmonyPanel" hidden>
+              <summary>和声头像与位置</summary>
+              <div class="row">
+                <label class="inline"
+                  ><img id="harmonyFace" alt="" /><input
+                    id="harmonyName"
+                    aria-label="和声轨名称"
+                    maxlength="30" /></label
+                ><button id="harmonyArt">替换头像</button>
+              </div>
+              <div id="harmonyStyles"></div>
+              <small id="harmonyHint"></small>
+              <div class="pair">
+                <button id="selectHarmony">定位和声轨</button
+                ><button id="removeHarmony" class="danger">移除和声</button>
+              </div>
+            </details>
+            <details>
+              <summary>圆形裁切与位置</summary>
+              <div id="crop"></div>
+            </details>
+            <details>
+              <summary>姓名样式与位置</summary>
+              <button id="nameLibrary" class="link">浏览姓名字体库</button>
+              <div id="nameStyles"></div>
+              <button id="nameBatch">姓名样式应用到所有人</button>
+            </details>
+            <div class="pair">
+              <button id="multi">批量换头像</button><button id="defaultArt">恢复插画</button>
+            </div>
           </div>
         </section>
         <section id="lyrics" hidden>
           <div class="row">
             <h2>当前歌词</h2>
+            <button id="lyricLibrary" class="link">字体库</button>
             <button class="link" id="importLrc">导入 LRC</button>
           </div>
           <textarea id="words" rows="2" maxlength="500" placeholder="在金色歌词轨拖出一个区间"></textarea>
@@ -178,6 +213,30 @@
       type="file"
       accept=".lrc,.txt"
     />
+    <dialog id="fontDlg">
+      <div class="row">
+        <h1 id="fontTitle">字体库</h1>
+        <button data-close>关闭</button>
+      </div>
+      <p>点击样字应用字体。下列 9 款字体均随软件提供，可按 SIL 开放字体许可证用于商业视频。</p>
+      <div id="fontCards"></div>
+    </dialog>
+    <dialog id="rosterDlg">
+      <div class="row">
+        <h1>设置歌手人数</h1>
+        <button data-close>取消</button>
+      </div>
+      <p>增加人数会添加头像、姓名和空白时间轨。减少人数会从最后一位开始移除，原有歌词不变。</p>
+      <label class="inline">歌手总人数<input id="count" type="number" min="0" max="100" step="1" /></label>
+      <div id="quickCounts"></div>
+      <label class="inline"
+        ><input type="checkbox" id="autoLayout" checked />增加或批量调整人数时，自动排列全部歌手</label
+      >
+      <small>取消勾选可以保留现有歌手的位置。需要移除中间某人时，请先选中该人，再点“删除”。</small>
+      <div class="row">
+        <span id="countSummary"></span><button id="applyCount" class="primary">应用人数</button>
+      </div>
+    </dialog>
     <dialog id="exportDlg">
       <div class="row">
         <h1>导出视频</h1>
@@ -241,11 +300,12 @@
       </div>
       <h2>从一首歌开始</h2>
       <p>
-        点“新建”从八人蒙灰开始。导入本地音频，换上头像和背景。人名在画面中可以单独拖动，拖头像时姓名会跟随。切换画幅后可用“恢复布局”重新排列。
+        在“人物”顶部设置 0–100
+        人。增减时可保留原位置。单独拖动头像、姓名、歌词或白底，蓝框标出当前编辑对象。“自动排列”只重排人物，“恢复布局”同时重置歌词位置和白底。
       </p>
       <h2>画出谁在唱</h2>
       <p>
-        在每个人的轨道拖出绿色区间。拖两端调整时刻，拖中间移动。区间可以跨轨重叠。单击区间后也能在左侧输入秒数。歌词轨独立，点金色区间改字，或导入带时间的
+        在歌手轨拖出亮起区间，拖两端调时间，拖中间平移。也可在播放时按两次标记键。和声小头像跟随主唱，画出紫色区间后独立亮起，清空和声轨恢复跟随。可在“画面”中调整过渡时间。点音频下的金色歌词区间改字，或导入
         LRC。
       </p>
       <h2>保存与复用</h2>
@@ -254,8 +314,8 @@
       </p>
       <h2>快捷键</h2>
       <p>
-        空格播放，左右键移动 1 秒，按住 Shift 微调 0.1 秒。Delete 删除选段，F 放大预览。Ctrl+S 保存，Ctrl+O
-        打开，Ctrl+Z 撤销，Ctrl+Y 重做，Ctrl+E 导出。
+        左上角“快捷键”可查询、修改及恢复按键。默认 Ctrl+Z 撤销，包括替换音频，Ctrl+Y
+        重做。打开工程或新建后清空历史。
       </p>
       <div class="row">
         <button id="updates" class="link">GitHub 发行页</button
@@ -284,4 +344,3 @@
     <div id="toast" hidden></div>
   </body>
 </html>
-

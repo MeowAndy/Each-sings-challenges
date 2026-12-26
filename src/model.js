@@ -1,5 +1,6 @@
 'use strict';
 const Model = (() => {
+  const MAX_PEOPLE = 100;
   const ratios = ['4:3', '16:9', '9:16', '1:1'];
   const clamp = (v, l, h) => Math.max(l, Math.min(h, v));
   const round = (v) => Math.round(v * 1000) / 1000;
@@ -22,20 +23,179 @@ const Model = (() => {
     const k = edge / Math.min(w, h);
     return [w, h].map((x) => Math.round((x * k) / 2) * 2);
   };
+  function singer(i, art, name = '歌手 ' + (i + 1)) {
+    return {
+      name,
+      art: art.avatars[i % art.avatars.length],
+      opacity: 100,
+      nameSize: 3.7,
+      nameOpacity: 100,
+      nameColor: '#ffffff',
+      nameFont: '微软雅黑',
+      zoom: 100,
+      panX: 0,
+      panY: 0,
+      harmony: null,
+    };
+  }
+
+  // Try each possible number of rows on one side of the lyric strip. Maximize
+  // the common diameter, leaving room for the name and a margin in each cell.
+  function place(p, first) {
+    const n = p.people.length;
+    if (!n) return;
+    const [rw, rh] = p.ratio.split(':').map(Number);
+    const w = (100 * rw) / Math.min(rw, rh);
+    const h = (100 * rh) / Math.min(rw, rh);
+    const upper = Math.ceil(n / 2);
+    let rows = 1,
+      diameter = 0;
+    for (let r = 1; r <= upper; r++) {
+      const columns = Math.ceil(upper / r);
+      const d = Math.min(p.ratio === '1:1' ? 18 : 20, (w * 0.8) / columns, (h * 0.38 * 0.67) / r);
+      if (d > diameter) {
+        diameter = d;
+        rows = r;
+      }
+    }
+    let i = 0;
+    for (const above of [true, false]) {
+      const count = above ? upper : n - upper;
+      const lines = Math.min(count, rows);
+      for (let line = 0; line < lines; line++) {
+        const columns = Math.ceil((count - line) / lines);
+        const correction = (15 * diameter) / h;
+        const y = (above ? 0 : 62) + (38 * (line + 0.5)) / lines + (above ? -correction : correction);
+        const inset = p.ratio === '9:16' ? 18 : 16;
+        for (let col = 0; col < columns; col++, i++) {
+          if (i < first) continue;
+          const u = p.people[i];
+          // Re-expand a previously auto-sized name when singers are removed.
+          const autoSize = (d) => round(Math.min(3.7, d * 0.2056));
+          const nameSize =
+            u.size && u.nameSize !== autoSize(u.size)
+              ? Math.min(u.nameSize, autoSize(diameter))
+              : autoSize(diameter);
+          Object.assign(u, {
+            x: ((col + 0.5) * 100) / columns,
+            y: lines === 1 ? (above ? inset : 100 - inset) : y,
+            size: diameter,
+            nameSide: above ? 'bottom' : 'top',
+            nameSize,
+            dx: 0,
+            dy: 0,
+          });
+        }
+      }
+    }
+  }
+  function arrange(p) {
+    place(p, 0);
+    return p;
+  }
   function resetLayout(p) {
-    const portrait = p.ratio === '9:16',
-      square = p.ratio === '1:1';
-    p.people.forEach((u, i) =>
-      Object.assign(u, {
-        x: 12.5 + (i % 4) * 25,
-        y: i < 4 ? (portrait ? 18 : 16) : portrait ? 82 : 84,
-        size: square ? 18 : 20,
+    arrange(p);
+    Object.assign(p.lyric, { x: 50, y: 50, width: 92, height: 25 });
+    Object.assign(p.band, { x: 50, y: 50, w: 100, h: 24 });
+    return p;
+  }
+  // When the existing singers are locked in place, a new grid slot can
+  // coincide with an old one. Fit new portraits into remaining gaps instead.
+  function fillGaps(p, first) {
+    const [rw, rh] = p.ratio.split(':').map(Number);
+    const w = (100 * rw) / Math.min(rw, rh),
+      h = (100 * rh) / Math.min(rw, rh);
+    // Enclose a circle and the name on its inner side in a padded rectangle.
+    const bounds = (u) => ({
+      x: (u.x * w) / 100,
+      y: (u.y * h) / 100 + (u.nameSide === 'bottom' ? 0.15 : -0.15) * u.size,
+      halfW: 0.54 * u.size,
+      halfH: 0.69 * u.size,
+    });
+    const taken = p.people.slice(0, first).map(bounds);
+    for (const u of p.people.slice(first)) {
+      const desired = bounds(u);
+      let best = 0,
+        distance = Infinity;
+      const limit = u.size;
+      function consider(x, y) {
+        let d = Math.min(
+          limit,
+          Math.min(x, w - x) / 0.54,
+          Math.min(y, h - y, Math.abs(y - h / 2) - h * 0.12) / 0.69
+        );
+        for (const occupied of taken) {
+          if (d < best) return;
+          const dx = (Math.abs(x - occupied.x) - occupied.halfW) / 0.54;
+          const dy = (Math.abs(y - occupied.y) - occupied.halfH) / 0.69;
+          d = Math.min(d, Math.max(dx, dy));
+        }
+        const delta = (x - desired.x) ** 2 + (y - desired.y) ** 2;
+        if (d < 1 || d < best || (d === best && delta >= distance)) return;
+        best = d;
+        distance = delta;
+        u.x = (x / w) * 100;
+        u.y = ((y + (y < h / 2 ? -0.15 : 0.15) * d) / h) * 100;
+        u.nameSide = y < h / 2 ? 'bottom' : 'top';
+        u.size = d;
+        u.nameSize = Math.max(1, Math.min(3.7, round(d * 0.2056)));
+      }
+      consider(desired.x, desired.y);
+      if (best < limit) {
+        const step = Math.min(2, limit / 4);
+        for (let y = step; y <= 0.38 * h; y += step) {
+          for (let x = step; x < w; x += step) {
+            consider(x, y);
+            consider(x, h - y);
+          }
+        }
+      }
+      taken.push(bounds(u));
+    }
+  }
+  function resize(p, n, autoLayout = true) {
+    if (!Number.isInteger(n) || n < 0 || n > MAX_PEOPLE) {
+      throw new RangeError('主唱人数必须是 0 到 ' + MAX_PEOPLE + ' 之间的整数。');
+    }
+    const old = p.people.length;
+    if (n < old) {
+      p.people.splice(n, old - n);
+      p.rows.splice(n, old - n);
+    } else if (n > old) {
+      const art = Stage.defaults();
+      for (let i = old; i < n; i++) {
+        p.people.push(singer(i, art));
+        p.rows.splice(i, 0, []);
+      }
+    }
+    place(p, autoLayout ? 0 : old);
+    if (!autoLayout && old > 0 && n > old) fillGaps(p, old);
+    return p;
+  }
+  function remove(p, i, autoLayout = false) {
+    if (!Number.isInteger(i) || i < 0 || i >= p.people.length) throw new RangeError('请选择要删除的主唱。');
+    p.people.splice(i, 1);
+    p.rows.splice(i, 1);
+    if (autoLayout) arrange(p);
+    return p;
+  }
+  function addHarmony(p, i) {
+    const u = p.people[i];
+    if (!u) throw new RangeError('请选择和声所属的主唱。');
+    if (!u.harmony) {
+      const art = Stage.defaults().avatars;
+      u.harmony = {
+        art: art[(i + 1) % art.length],
+        name: '和声 ' + (i + 1),
+        corner: u.nameSide === 'top' ? 'br' : 'tr',
+        size: 55,
+        opacity: 100,
         dx: 0,
         dy: 0,
-      })
-    );
-    Object.assign(p.lyric, { x: 50, y: 50 });
-    Object.assign(p.band, { x: 50, y: 50, w: 100, h: 24 });
+        clips: [],
+      };
+    }
+    return u.harmony;
   }
   function create(demo = false) {
     const art = Stage.defaults();
@@ -51,6 +211,7 @@ const Model = (() => {
       bgX: 0,
       bgY: 0,
       fog: 68,
+      fadeMs: 180,
       band: { x: 50, y: 50, w: 100, h: 24, color: '#ffffff', opacity: 32 },
       lyric: {
         x: 50,
@@ -63,18 +224,7 @@ const Model = (() => {
         strokeColor: '#594a37',
         align: 'center',
       },
-      people: names.map((name, i) => ({
-        name: demo ? name : '歌手 ' + (i + 1),
-        art: art.avatars[i],
-        opacity: 100,
-        nameSize: 3.7,
-        nameOpacity: 100,
-        nameColor: '#ffffff',
-        nameFont: '微软雅黑',
-        zoom: 100,
-        panX: 0,
-        panY: 0,
-      })),
+      people: names.map((name, i) => singer(i, art, demo ? name : undefined)),
       rows: Array.from({ length: 9 }, () => []),
     };
     resetLayout(p);
@@ -127,7 +277,10 @@ const Model = (() => {
   function copy(p) {
     return {
       ...p,
-      people: p.people.map((v) => ({ ...v })),
+      people: p.people.map((v) => ({
+        ...v,
+        harmony: v.harmony ? { ...v.harmony, clips: v.harmony.clips.map((c) => ({ ...c })) } : null,
+      })),
       lyric: { ...p.lyric },
       band: { ...p.band },
       rows: p.rows.map((r) => r.map((v) => ({ ...v }))),
@@ -138,32 +291,51 @@ const Model = (() => {
     const out = copy(project),
       art = Stage.defaults();
     if (out.background === art.background) out.background = 'builtin:sky';
+    function reference(src, i) {
+      const idx = art.avatars.indexOf(src);
+      if (idx === -1) return src;
+      return idx === i % art.avatars.length ? 'builtin:avatar' : 'builtin:avatar:' + idx;
+    }
     out.people.forEach((u, i) => {
-      if (u.art === art.avatars[i]) u.art = 'builtin:avatar';
+      u.art = reference(u.art, i);
+      if (u.harmony) u.harmony.art = reference(u.harmony.art, i + 1);
     });
     return out;
   }
   function parse(input) {
     const p = create();
+    const art = Stage.defaults();
     const check = (ok) => {
       if (!ok) throw Error('工程数据无效或版本不兼容。');
     };
+    check(input && Array.isArray(input.people) && Array.isArray(input.rows));
+    const n = input.people.length;
+    check(n <= MAX_PEOPLE && input.rows.length === n + 1);
     function take(src, dest) {
+      check(src && typeof src === 'object');
       for (const k of Object.keys(dest)) {
-        const v = src[k];
+        let v = src[k];
         if (typeof dest[k] === 'object') continue;
+        if (v === undefined && ['nameSide', 'width', 'height', 'fadeMs'].includes(k)) continue;
         check(typeof v === typeof dest[k]);
         if (typeof v === 'number') {
           check(Number.isFinite(v));
           if (k === 'duration') check(v >= 0.1 && v <= 86400);
-          else if (['size', 'nameSize', 'w', 'h'].includes(k)) check(v > 0 && v <= 100);
+          else if (k === 'fadeMs') check(v >= 0 && v <= 800);
+          else if (['size', 'nameSize', 'w', 'h', 'width', 'height'].includes(k)) check(v > 0 && v <= 100);
           else if (['zoom', 'bgZoom'].includes(k)) check(v >= 100 && v <= 300);
           else if (['dx', 'dy', 'bgX', 'bgY', 'panX', 'panY'].includes(k)) check(v >= -100 && v <= 100);
           else check(v >= 0 && v <= 100);
         } else if (k === 'background' || k === 'art') {
           if ((k === 'art' && v === 'builtin:avatar') || (k === 'background' && v === 'builtin:sky'))
             continue;
-          check(v === dest[k] || /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v));
+          if (k === 'art' && /^builtin:avatar:\d+$/.test(v)) v = art.avatars[Number(v.split(':')[2])];
+          check(
+            typeof v === 'string' &&
+              (v === dest[k] ||
+                (k === 'art' && art.avatars.includes(v)) ||
+                /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v))
+          );
         } else {
           check(v.length <= 300);
           if (k.toLowerCase().includes('color')) check(/^#[a-f0-9]{6}$/i.test(v));
@@ -171,33 +343,101 @@ const Model = (() => {
         dest[k] = v;
       }
     }
+    p.fadeMs = 0; // Projects saved before fades were introduced used hard cuts.
     take(input, p);
-    check(ratios.includes(p.ratio) && input.people.length === 8 && input.rows.length === 9);
+    check(ratios.includes(p.ratio));
+    resize(p, n);
     take(input.lyric, p.lyric);
     check(['left', 'center', 'right'].includes(p.lyric.align));
     take(input.band, p.band);
-    p.people.forEach((u, i) => take(input.people[i], u));
-    p.rows = input.rows.map((list, i) => {
-      check(list.length < 20000);
+    function clips(list, lyrics = false) {
+      check(Array.isArray(list) && list.length < 20000);
       let end = 0;
       return list.map(({ a, b, text }) => {
         check(Number.isFinite(a) && a >= end && Number.isFinite(b) && b > a && b <= 86400);
         end = b;
-        if (i !== 8) return { a, b };
+        if (!lyrics) return { a, b };
         check(typeof text === 'string' && text.length <= 500);
         return { a, b, text };
       });
+    }
+    p.people.forEach((u, i) => {
+      take(input.people[i], u);
+      check(['top', 'bottom'].includes(u.nameSide));
+      const h = input.people[i].harmony;
+      if (h !== undefined && h !== null) {
+        const voice = addHarmony(p, i);
+        take(h, voice);
+        check(['tl', 'tr', 'bl', 'br'].includes(voice.corner));
+        voice.clips = clips(h.clips);
+      }
     });
+    p.rows = input.rows.map((list, i) => clips(list, i === n));
     return p;
+  }
+  // Fade only inside the selected interval. Abutting clips are continuous
+  // (e.g. splitting a long take must not introduce a momentary dip).
+  function envelope(clips, i, fadeMs) {
+    const { a, b } = clips[i];
+    const enter = i === 0 || clips[i - 1].b < a - 1e-8;
+    const exit = i === clips.length - 1 || clips[i + 1].a > b + 1e-8;
+    const length = Math.min(fadeMs / 1000, (b - a) / Math.max(1, Number(enter) + Number(exit)));
+    return { a, b, rise: enter ? length : 0, fall: exit ? length : 0 };
+  }
+  function level(clips, time, fadeMs = 0) {
+    const i = clips.findIndex((c) => c.a <= time && time < c.b);
+    if (i < 0) return 0;
+    if (!fadeMs) return 1;
+    const { a, b, rise, fall } = envelope(clips, i, fadeMs);
+    const x = Math.min(rise ? (time - a) / rise : 1, fall ? (b - time) / fall : 1, 1);
+    return x * x * (3 - 2 * x);
+  }
+  function transitioning(p, time) {
+    if (!p.fadeMs || !p.fog) return false;
+    const moving = (clips) => {
+      const i = clips.findIndex((c) => c.a <= time && time < c.b);
+      if (i < 0) return false;
+      const { a, b, rise, fall } = envelope(clips, i, p.fadeMs);
+      return (rise > 0 && time < a + rise) || (fall > 0 && time >= b - fall);
+    };
+    return p.people.some((u, i) => moving(p.rows[i]) || (u.harmony?.clips.length && moving(u.harmony.clips)));
   }
   function changes(p, fps) {
     const points = new Set([0]);
-    for (const r of p.rows)
-      for (const c of r)
-        for (const sec of [c.a, c.b]) {
-          const frame = Math.ceil(sec * fps - 1e-8);
-          if (frame < Math.ceil(p.duration * fps - 1e-8)) points.add(frame);
+    const limit = Math.ceil(p.duration * fps - 1e-8);
+    const rate = Math.min(fps, 24);
+    function add(time) {
+      const frame = Math.ceil(time * fps - 1e-8);
+      if (frame >= 0 && frame < limit) points.add(frame);
+    }
+    // A shared absolute sample grid avoids multiplying the sampling rate
+    // when several performers are fading at slightly different times.
+    function ramp(a, b) {
+      const end = Math.min(b, p.duration) * rate;
+      for (let j = Math.floor(a * rate) + 1; j < end; j++) add(j / rate);
+    }
+    function visit(row, animate) {
+      row.forEach(({ a, b }, i) => {
+        if (a >= p.duration) return;
+        add(a);
+        add(b);
+        if (!animate || !p.fadeMs || !p.fog) return;
+        const { rise, fall } = envelope(row, i, p.fadeMs);
+        if (rise) {
+          ramp(a, a + rise);
+          add(a + rise);
         }
+        if (fall) {
+          add(b - fall);
+          ramp(b - fall, b);
+        }
+      });
+    }
+    p.people.forEach((u, i) => {
+      visit(p.rows[i], true);
+      if (u.harmony) visit(u.harmony.clips, true);
+    });
+    visit(p.rows[p.people.length], false);
     return [...points].sort((a, b) => a - b);
   }
   function parseLrc(src, duration) {
@@ -216,6 +456,25 @@ const Model = (() => {
       .map(({ a, text }, i) => ({ a, text, b: list[i + 1]?.a ?? duration }))
       .filter((c) => c.text && c.b > c.a);
   }
-  return { create, copy, portable, parse, resetLayout, changes, clamp, round, fmt, size, parseLrc };
+  return {
+    MAX_PEOPLE,
+    create,
+    copy,
+    portable,
+    parse,
+    resetLayout,
+    arrange,
+    resize,
+    remove,
+    addHarmony,
+    level,
+    transitioning,
+    changes,
+    clamp,
+    round,
+    fmt,
+    size,
+    parseLrc,
+  };
 })();
 if (typeof module !== 'undefined') module.exports = Model;
