@@ -170,7 +170,7 @@ const LyricEffects = (() => {
     const { mock, source, draft, original, sample } = session;
     const elapsed = ((sample.b - sample.a) * Number(timeBar.value)) / 1000;
     mock.lyric = original ? source : { ...source, ...draft };
-    Stage.draw(preview, mock, Math.min(sample.a + elapsed, sample.b - 1e-7));
+    Stage.draw(preview, mock, Math.min(sample.a + elapsed, sample.b - 1e-7), false);
     byId('fxClock').textContent = Model.fmt(elapsed, 1);
   }
   function stopPreview() {

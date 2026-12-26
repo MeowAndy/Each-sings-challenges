@@ -21,6 +21,8 @@
     <link rel="stylesheet" href="lyric-effects.css" />
     <script defer src="wordart-gallery.js"></script>
     <script defer src="lyric-effects.js"></script>
+    <link rel="stylesheet" href="covers.css" />
+    <script defer src="covers.js"></script>
     <script defer src="editor.js"></script>
   </head>
   <body>
@@ -103,6 +105,7 @@
             <option value="9:16">9:16　竖屏</option>
             <option value="1:1">1:1　方形</option>
           </select>
+          <button id="editCovers" aria-haspopup="dialog">片头片尾</button>
           <div class="grow"></div>
           <button id="resetLayout">恢复布局</button
           ><button id="enlarge" title="放大预览 (F)">放大预览</button>
@@ -262,11 +265,17 @@
       <div id="rail">
         <div id="heads">
           <div id="unit">分 / 秒</div>
+          <button id="coverTrackHead" hidden>片头片尾</button>
           <div class="audioHead">音频</div>
         </div>
         <div id="scroll">
           <div id="tracks">
             <div id="scale"></div>
+            <div id="coverTrack" hidden>
+              <button id="coverIntroBar" data-cover="intro"><span>片头</span></button>
+              <span id="coverTrackTip">点击色块编辑，拖动调整时长</span>
+              <button id="coverOutroBar" data-cover="outro"><span>片尾</span></button>
+            </div>
             <canvas id="wave"></canvas>
             <div id="cursor"><i></i></div>
           </div>
@@ -370,6 +379,114 @@
         </select>
         <button data-close>取消</button>
         <button id="fxApply" class="primary">应用效果</button>
+      </div>
+    </dialog>
+    <dialog id="coverDlg" aria-labelledby="coverHeading">
+      <div class="coverHead">
+        <h1 id="coverHeading">片头片尾</h1>
+        <div class="tabs" id="coverSides">
+          <button id="coverIntro" aria-pressed="true">片头</button>
+          <button id="coverOutro" aria-pressed="false">片尾</button>
+        </div>
+        <div class="grow"></div>
+        <label class="inline coverSwitch">
+          <span id="coverSwitchLabel">启用片头</span>
+          <input type="checkbox" role="switch" id="coverEnabled" />
+        </label>
+      </div>
+      <div class="coverBody">
+        <section class="coverPlayer" aria-label="封面预览">
+          <div class="row"><b id="coverRange"></b><small id="coverState"></small></div>
+          <div id="coverViewport">
+            <canvas id="coverPreview" aria-label="拖动画面移动文字，双击居中"></canvas>
+          </div>
+          <div class="row coverScrub">
+            <button id="coverPlay">播放预览</button>
+            <div class="coverRail">
+              <div id="coverPhases"></div>
+              <input type="range" id="coverSeek" min="0" max="1000" step="1" aria-label="预览时间" />
+            </div>
+            <output class="digital" id="coverClock"></output>
+          </div>
+          <div class="coverTimes">
+            <label
+              >总时长（秒）<input id="coverDuration" type="number" min="0.1" max="120" step="0.1"
+            /></label>
+            <label id="coverInField"
+              >淡入（秒）<input id="coverFadeIn" type="number" min="0" max="15" step="0.1"
+            /></label>
+            <div>
+              <div class="inline coverEndMode">
+                <input type="checkbox" id="coverFadeBlack" aria-label="片尾渐黑" />
+                <label id="coverFadeLabel" for="coverFade">渐隐（秒）</label>
+              </div>
+              <input id="coverFade" type="number" min="0.1" max="15" step="0.1" />
+            </div>
+          </div>
+          <small id="coverTimingHint"></small>
+        </section>
+        <section class="coverForm" aria-label="文字和背景">
+          <div class="row">
+            <label for="coverTitle" id="coverTitleLabel">歌名</label>
+            <button class="link" id="coverAutoTitle">跟随歌名</button>
+            <div id="coverResults" role="group" aria-label="快速填写挑战结果" hidden>
+              <button id="coverSuccess">挑战成功</button>
+              <button id="coverFailure">挑战失败</button>
+            </div>
+          </div>
+          <input id="coverTitle" maxlength="200" placeholder="输入标题" />
+          <div class="row">
+            <label for="coverSubtitle" id="coverSubtitleLabel">歌手名单</label>
+            <button class="link" id="coverAutoNames">跟随歌手</button>
+          </div>
+          <textarea id="coverSubtitle" rows="2" maxlength="4000" placeholder="可换行，也可以留空"></textarea>
+          <div class="inline coverFontRow">
+            <label for="coverFont">字体</label>
+            <select id="coverFont"></select
+            ><button id="coverLibrary">字体库</button>
+          </div>
+          <div class="coverSlider">
+            <label for="coverTitleSize">标题字号</label>
+            <input id="coverTitleSize" type="range" min="2" max="24" step="0.1" />
+            <output for="coverTitleSize"></output>
+            <input id="coverColor" type="color" aria-label="标题颜色" />
+          </div>
+          <div class="coverSlider">
+            <label for="coverSubtitleSize">副文字号</label>
+            <input id="coverSubtitleSize" type="range" min="1" max="12" step="0.1" />
+            <output for="coverSubtitleSize"></output>
+            <input id="coverSubtitleColor" type="color" aria-label="副文颜色" />
+          </div>
+          <div class="row coverPosition">
+            <label class="inline"><input id="coverOrnament" type="checkbox" />装饰线</label>
+            <small>拖动预览调整位置</small><button id="coverCenter" class="link">文字居中</button>
+          </div>
+          <div class="row coverImageRow">
+            <b>背景与蒙版</b>
+            <div class="grow"></div>
+            <button id="coverClearImage" class="link" hidden>移除图片</button>
+            <button id="coverPickImage">选择图片</button>
+            <input id="coverFile" type="file" accept="image/png,image/webp,image/jpeg" hidden />
+          </div>
+          <div class="coverSlider" id="coverBlurRow">
+            <label for="coverBlur">背景虚化</label>
+            <input id="coverBlur" type="range" min="0" max="100" step="1" />
+            <output for="coverBlur"></output>
+          </div>
+          <div class="coverSlider">
+            <label for="coverOpacity">蒙版浓度</label>
+            <input id="coverOpacity" type="range" min="0" max="100" step="1" />
+            <output for="coverOpacity"></output>
+            <input id="coverShade" type="color" aria-label="蒙版颜色" />
+          </div>
+          <small id="coverImageTip"></small>
+        </section>
+      </div>
+      <div class="coverFooter">
+        <button id="coverReset" class="link">重置片头</button>
+        <small id="coverSummary" role="status"></small>
+        <button id="coverCancel">取消</button>
+        <button class="primary" id="coverApply">应用设置</button>
       </div>
     </dialog>
     <dialog id="fontDlg" aria-labelledby="fontTitle">
@@ -575,6 +692,13 @@
       <p>
         在歌手轨拖出亮起区间，拖两端调时间，拖中间平移。也可在播放时按两次标记键。和声小头像跟随主唱，画出紫色区间后独立亮起，清空和声轨恢复跟随。可在“画面”中调整过渡时间。点音频下的金色歌词区间改字，或导入
         LRC。
+      </p>
+      <h2>片头片尾</h2>
+      <p>
+        在画幅旁点“片头片尾”，分别启用两段。默认虚化正在播放的合唱画面，歌名和名单保持清晰。片尾可点“挑战成功”或“挑战失败”，也可填写其他文字。取消勾选“渐黑”可将结果保留到最后一帧。
+      </p>
+      <p>
+        拖动预览可移动文字，双击居中。应用后，拖动时间轴首尾的色块可调整时长，点击可重新编辑。两段都在原视频时长内，不改变音乐、歌词和亮起时间。
       </p>
       <h2>歌词效果和艺术字</h2>
       <p>

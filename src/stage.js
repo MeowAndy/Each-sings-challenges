@@ -175,9 +175,11 @@
     return ready;
   }
 
-  async function prepare(p) {
+  async function prepare(p, extraImages = []) {
     const ticket = ++generation;
-    const requested = new Set([p.background || sky, ...faces]);
+    const requested = new Set([p.background || sky, ...faces, ...extraImages]);
+    if (p.intro?.image) requested.add(p.intro.image);
+    if (p.outro?.image) requested.add(p.outro.image);
     p.people.forEach((person, i) => {
       requested.add(person.art || faces[i % faces.length]);
       if (person.harmony) requested.add(person.harmony.art || faces[(i + 1) % faces.length]);
@@ -755,8 +757,308 @@
     return layout.bounds;
   }
 
-  function draw(canvas, p, time) {
+  // Keep a credit together whenever a single name fits on a line. A long
+  // individual name still gets the normal, grapheme-safe wrapping below.
+  function creditRows(value, family, options) {
+    const measure = (s) => textMetrics(s, family, Infinity, options).width;
+    const names = value.split(' · '),
+      widths = names.map(measure);
+    const gap = measure(' · ') + (2 * options.tracking) / 100;
+    function pack(limit) {
+      const rows = [];
+      let start = 0,
+        used = 0;
+      for (let i = 0; i < names.length; i++) {
+        if (i > start && used + gap + widths[i] > limit) {
+          rows.push(names.slice(start, i).join(' · '));
+          start = i;
+          used = 0;
+        }
+        used += (i > start ? gap : 0) + widths[i];
+      }
+      rows.push(names.slice(start).join(' · '));
+      return rows;
+    }
+    return (limit) => {
+      let rows = pack(limit);
+      // Avoid a single orphan credit on the final line.
+      if (rows.length > 1) {
+        let low = 0,
+          high = limit;
+        for (let n = 0; n < 6; n++) {
+          const mid = (high + low) / 2,
+            attempt = pack(mid);
+          if (attempt.length > rows.length) low = mid;
+          else {
+            high = mid;
+            rows = attempt;
+          }
+        }
+      }
+      return rows.join('\n');
+    };
+  }
+
+  function coverBlock(value, family, size, width, height, heading, names = false) {
+    const text = value.trim();
+    if (!text) return { w: 0, h: 0 };
+    const options = heading ? { weight: 600, tracking: 10 } : { weight: 400, tracking: 6 };
+    const leading = heading ? 1.34 : 1.57;
+    const credits = names ? creditRows(text, family, options) : null;
+    const wrap = (px) => {
+      const limit = width / px;
+      return textMetrics(credits ? credits(limit) : text, family, limit, options);
+    };
+    let tm = wrap(size);
+    if (tm.lines.length * leading * size > height) {
+      let min = height / (leading * tm.lines.length),
+        max = size;
+      for (let i = 0; i < 7; i++) {
+        const mid = (min + max) / 2;
+        if (wrap(mid).lines.length * leading * mid <= height) min = mid;
+        else max = mid;
+      }
+      size = min;
+      tm = wrap(size);
+    }
+    if (heading && tm.lines.length > 1 && !text.includes('\n')) {
+      const avg = textMetrics(text, family, Infinity, options).width / tm.lines.length;
+      const balanced = textMetrics(text, family, Math.min(width / size, avg + 1.05), options);
+      if (balanced.lines.length === tm.lines.length) tm = balanced;
+    }
+    size = Math.min(size, width / (tm.width || 1), height / (tm.lines.length * leading));
+    const step = size * leading;
+    return { ...options, lines: tm.lines, size, step, w: tm.width * size, h: step * tm.lines.length };
+  }
+
+  // A soft pool of light and faint record grooves on solid cards only.
+  // Source-atop keeps the opacity of the user's tint exactly as requested.
+  function coverLight(g, w, h, unit, color) {
+    g.save();
+    g.globalCompositeOperation = 'source-atop';
+    const glow = g.createRadialGradient(w * 0.47, h * 0.42, 0, w * 0.47, h * 0.42, Math.hypot(w, h) * 0.52);
+    glow.addColorStop(0, color + '1c');
+    glow.addColorStop(0.6, color + '04');
+    glow.addColorStop(1, '#00000040');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, w, h);
+    g.lineWidth = 0.105 * unit;
+    for (const [cx, cy] of [
+      [-0.08 * w, h + unit * 15],
+      [w + unit * 14, -unit * 9],
+    ]) {
+      for (const radius of [38, 39, 40, 41, 46, 55, 55.7]) {
+        g.beginPath();
+        g.strokeStyle = color + (radius === 46 ? '2e' : '10');
+        g.arc(cx, cy, radius * unit, 0, 2 * Math.PI);
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+
+  function coverRule(g, x, y, width, unit, card) {
+    g.save();
+    g.translate(x, y);
+    g.scale(unit, unit);
+    const color = card.subtitleColor;
+    g.globalAlpha = card.image ? 0.78 : 0.95;
+    const span = width / unit / 2;
+    g.fillStyle = stops(g.createLinearGradient(-span, 0, span, 0), [
+      [0, color + '00'],
+      [0.37, color + 'cd'],
+      [0.63, color + 'cd'],
+      [1, color + '00'],
+    ]);
+    g.fillRect(-span, -0.065, span - 6.6, 0.13);
+    g.fillRect(6.6, -0.065, span - 6.6, 0.13);
+    g.strokeStyle = color;
+    g.lineCap = 'round';
+    g.lineWidth = 0.29;
+    g.beginPath();
+    const bars = [1.62, 0.84, 1.17, 0.48, 0.71, 0.32, 0.12];
+    for (let i = -6; i <= 6; i++) {
+      const offset = i * 0.72,
+        reach = bars[Math.abs(i)];
+      g.moveTo(offset, -reach);
+      g.lineTo(offset, reach);
+    }
+    g.stroke();
+    g.restore();
+  }
+
+  function coverCaption(g, w, h, card, text) {
+    const unit = Math.min(w, h) / 100,
+      width = w * 0.86;
+    const hasSubtitle = Boolean(text.subtitle.trim());
+    const title = coverBlock(
+      text.title,
+      card.font,
+      card.titleSize * unit,
+      width,
+      h * (hasSubtitle ? 0.41 : 0.78),
+      true
+    );
+    const divider = card.ornament && (title.h > 0 || hasSubtitle);
+    const gap = divider ? 8 * unit : title.h && hasSubtitle ? 3 * unit : 0;
+    const subtitle = coverBlock(
+      text.subtitle,
+      card.font,
+      card.subtitleSize * unit,
+      width,
+      h * 0.87 - title.h - gap,
+      false,
+      card.autoNames
+    );
+    const ruleWidth = divider ? Math.min(w * 0.72, clamp(title.w || subtitle.w, 38 * unit, 78 * unit)) : 0;
+    const blockW = Math.max(title.w, subtitle.w, ruleWidth),
+      blockH = title.h + gap + subtitle.h;
+    const edgeX = blockW / 2 + w * 0.045,
+      edgeY = blockH / 2 + h * 0.05;
+    const x = clamp(w * percent(card.x), edgeX, w - edgeX),
+      y = clamp(h * percent(card.y), edgeY, h - edgeY);
+    const top = y - blockH / 2;
+    function drawBlock(block, color, start) {
+      if (!block.h) return;
+      g.font = fontAt(card.font, block.size, block.weight);
+      const spacing = (block.size * block.tracking) / 100;
+      g.letterSpacing = spacing + 'px';
+      g.fillStyle = color;
+      g.shadowColor = '#030c1880';
+      g.shadowBlur = block.size * 0.13;
+      g.shadowOffsetY = block.size * 0.045;
+      for (const [i, line] of block.lines.entries()) {
+        if (line) g.fillText(line, x + spacing / 2, start + (i + 0.5) * block.step);
+      }
+    }
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    if (divider) coverRule(g, x, top + title.h + gap / 2, ruleWidth, unit, card);
+    drawBlock(title, card.color, top);
+    drawBlock(subtitle, card.subtitleColor, top + title.h + gap);
+  }
+
+  // Sample the newly drawn scene, never the previous frame's finished cover.
+  // Lower resolutions need proportionally less blur, so even at 8K the two
+  // scratch canvases need only a few hundred rows at the default strength.
+  function frostScene(g, canvas, buffers, amount) {
+    const short = Math.min(canvas.width, canvas.height);
+    const scale = Math.min(1, 1080 / short, Math.max(240, 16000 / amount) / short);
+    const w = Math.max(1, Math.round(canvas.width * scale)),
+      h = Math.max(1, Math.round(canvas.height * scale));
+    const sigma = (short * scale * amount) / 4000;
+    const pad = Math.ceil(sigma * 4) + 2;
+    const [small, padded] = buffers;
+    if (small.width !== w) small.width = w;
+    if (small.height !== h) small.height = h;
+    if (padded.width !== w + pad * 2) padded.width = w + pad * 2;
+    if (padded.height !== h + pad * 2) padded.height = h + pad * 2;
+    const src = small.getContext('2d', { alpha: false });
+    src.imageSmoothingQuality = 'high';
+    src.drawImage(canvas, 0, 0, w, h);
+
+    // Replicate the boundary texels before filtering to avoid dark edges.
+    const edge = padded.getContext('2d', { alpha: false });
+    edge.imageSmoothingEnabled = false;
+    const strips = (n) => [
+      [0, 1, 0, pad],
+      [0, n, pad, n],
+      [n - 1, 1, n + pad, pad],
+    ];
+    for (const [sx, sw, x, dw] of strips(w))
+      for (const [sy, sh, y, dh] of strips(h)) edge.drawImage(small, sx, sy, sw, sh, x, y, dw, dh);
+    src.filter = 'blur(' + sigma + 'px)';
+    src.drawImage(padded, -pad, -pad);
+    src.filter = 'none';
+
+    // Put the blur behind the crisp text and tint. The entire composition
+    // can then crossfade at exactly the same rate, even through thin strokes.
+    g.save();
+    g.globalCompositeOperation = 'destination-over';
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(small, 0, 0, canvas.width, canvas.height);
+    g.restore();
+  }
+
+  // Static covers reuse the same raster throughout a transition. Release
+  // the cover and blur buffers before rendering the rest of a song.
+  let coverLayers = new WeakMap();
+  function paintCover(canvas, p, state) {
+    const w = canvas.width,
+      h = canvas.height;
+    const cached = coverLayers.get(canvas);
+    const card = state && p[state.side];
+    if (!card || state.black === 1 || !state.alpha) {
+      if (cached) {
+        cached.layer.width = 1;
+        if (cached.buffers) for (const buffer of cached.buffers) buffer.width = 1;
+        coverLayers.delete(canvas);
+      }
+      if (!state?.black) return;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.resetTransform();
+    if (card && state.alpha && state.black < 1) {
+      const { image, ...style } = card;
+      const text = Model.coverText(p, state.side);
+      const key = JSON.stringify([w, h, text, style]);
+      const layer = cached?.layer || document.createElement('canvas');
+      const frost = !image && card.opacity < 100 && card.blur > 0;
+      if (frost || cached?.key !== key || cached.image !== image) {
+        if (layer.width !== w) layer.width = w;
+        if (layer.height !== h) layer.height = h;
+        const g = layer.getContext('2d');
+        g.reset();
+        if (image) {
+          g.fillStyle = card.shade;
+          g.fillRect(0, 0, w, h);
+          g.imageSmoothingQuality = 'high';
+          cover(g, image, { x: 0, y: 0, w, h });
+        }
+        g.globalAlpha = percent(card.opacity);
+        g.fillStyle = card.shade;
+        g.fillRect(0, 0, w, h);
+        g.globalAlpha = 1;
+        if (card.ornament && !image && card.opacity)
+          coverLight(g, w, h, Math.min(w, h) / 100, card.subtitleColor);
+        let buffers;
+        if (frost) {
+          buffers = cached?.buffers || [document.createElement('canvas'), document.createElement('canvas')];
+          frostScene(g, canvas, buffers, card.blur);
+        }
+        coverCaption(g, w, h, card, text);
+        // An editor preview may request a draw while a replacement image is
+        // decoding. Never retain a placeholder after that image becomes ready.
+        if (!image || pictures.get(image)?.image.naturalWidth)
+          coverLayers.set(canvas, { key, image, layer, buffers });
+        else coverLayers.delete(canvas);
+      }
+      ctx.globalAlpha = state.alpha;
+      ctx.drawImage(layer, 0, 0);
+    }
+    if (state.black) {
+      ctx.globalAlpha = state.black;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.restore();
+  }
+
+  function draw(canvas, p, time, showCovers = true) {
+    // A paused playhead can sit exactly at the exclusive end of the last cue.
+    // Keep the visible arrangement from just before that boundary on a held result.
+    if (showCovers && p.outro?.enabled && !p.outro.fadeBlack && time === p.duration) time -= 1e-7;
     const { boxes, labels, unit, lyric, style, clip } = composition(canvas, p, time);
+    const state =
+      showCovers && (p.intro || p.outro) && typeof Model !== 'undefined' && Model.coverAt?.(p, time);
+    if (
+      state &&
+      (state.black === 1 || (state.alpha === 1 && (p[state.side].image || p[state.side].opacity === 100)))
+    ) {
+      paintCover(canvas, p, state);
+      return boxes;
+    }
     const ctx = canvas.getContext('2d');
     ctx.save();
     ctx.resetTransform();
@@ -825,12 +1127,14 @@
     const animated = clip && style.fx?.motion && style.fx.motion !== 'none';
     paintLyric(ctx, style, lyric, animated ? Model.lyricProgress(clip, style.fx, time) : 1);
     ctx.restore();
+    paintCover(canvas, p, state);
     return boxes;
   }
 
   function resetMetrics() {
     metrics.clear();
     lyricLayers = new WeakMap();
+    coverLayers = new WeakMap();
   }
   window.Stage = Object.freeze({ prepare, draw, drawLyric, defaults, layout, resetMetrics });
 })();

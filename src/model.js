@@ -197,6 +197,92 @@ const Model = (() => {
     }
     return u.harmony;
   }
+  function newCover(side) {
+    const intro = side === 'intro';
+    return {
+      enabled: false,
+      duration: 5,
+      fade: 1.5,
+      fadeIn: 1,
+      fadeBlack: true,
+      title: intro ? '' : '挑战成功',
+      subtitle: '',
+      autoTitle: intro,
+      autoNames: intro,
+      font: 'ESCNotoSansSC',
+      titleSize: 10,
+      subtitleSize: 4,
+      color: '#fff8e7',
+      subtitleColor: '#eee2c8',
+      x: 50,
+      y: 50,
+      shade: '#0e1c26',
+      opacity: 32,
+      blur: 40,
+      image: '',
+      ornament: true,
+    };
+  }
+  function coverText(p, side) {
+    const card = p[side];
+    let { title, subtitle } = card;
+    if (card.autoTitle)
+      title =
+        p.audioName
+          .split(/[\\/]/)
+          .pop()
+          .replace(/\.[^.]+$/, '')
+          .trim() || p.title;
+    if (card.autoNames) {
+      const names = [...p.people.map((u) => u.name), ...p.people.map((u) => u.harmony?.name)];
+      subtitle = [...new Set(names.map((name) => name?.trim()).filter(Boolean))].join(' · ');
+    }
+    return { title, subtitle };
+  }
+  // Reach the final state (result or black) even at the minimum export rate.
+  const finalFrame = 1 / 24;
+  const blackHold = (length) => clamp(length * 0.15, finalFrame, 0.15);
+  const opaque = (card) => !!card.image || card.opacity === 100;
+  function coverTiming(p, side) {
+    const card = p[side];
+    if (!card?.enabled) return null;
+    const intro = side === 'intro';
+    const first = p.intro?.enabled ? p.intro.duration : 0;
+    const last = p.outro?.enabled ? p.outro.duration : 0;
+    const scale = Math.min(1, p.duration / (first + last));
+    // Fit within the song, keeping one exact shared boundary when the cards
+    // touch. Reserve at least 50 ms at the end for very uneven short pairs.
+    const split = last ? Math.min(first * scale, p.duration - 0.05) : p.duration;
+    const touch = first + last >= p.duration;
+    const a = intro ? 0 : touch ? split : p.duration - last;
+    const b = intro ? (touch ? split : first) : p.duration;
+    if (!intro && card.fadeBlack === false) {
+      const fadeIn = Math.min(card.fadeIn * scale, b - a - finalFrame);
+      return { a, b, fade: 0, fadeIn, hold: 0 };
+    }
+    const hold = intro ? 0 : blackHold(b - a);
+    const available = b - a - hold;
+    const enter = intro ? 0 : card.fadeIn;
+    const factor = Math.min(scale, available / (enter + card.fade));
+    return { a, b, fade: card.fade * factor, fadeIn: enter * factor, hold };
+  }
+  function smooth(value) {
+    const x = clamp(value, 0, 1);
+    return x * x * (3 - 2 * x);
+  }
+  function coverAt(p, time) {
+    if (time < 0 || time > p.duration) return null;
+    const intro = coverTiming(p, 'intro');
+    if (intro && time < intro.b)
+      return { side: 'intro', alpha: smooth((intro.b - time) / intro.fade), black: 0 };
+    const outro = coverTiming(p, 'outro');
+    if (!outro || time < outro.a) return null;
+    return {
+      side: 'outro',
+      alpha: outro.fadeIn ? smooth((time - outro.a) / outro.fadeIn) : 1,
+      black: outro.fade ? smooth(1 - (outro.b - outro.hold - time) / outro.fade) : 0,
+    };
+  }
   function create(demo = false) {
     const art = Stage.defaults();
     const names = ['小雨', '星野', '阿青', '岚岚', '木子', '北辰', '阿唱', '南风'];
@@ -206,6 +292,8 @@ const Model = (() => {
       volume: 100,
       muted: false,
       duration: 120,
+      intro: newCover('intro'),
+      outro: newCover('outro'),
       ratio: '4:3',
       background: art.background,
       bgOpacity: 100,
@@ -389,6 +477,8 @@ const Model = (() => {
   function copy(p) {
     return {
       ...p,
+      intro: p.intro ? { ...p.intro } : newCover('intro'),
+      outro: p.outro ? { ...p.outro } : newCover('outro'),
       people: p.people.map((v) => ({
         ...v,
         harmony: v.harmony ? { ...v.harmony, clips: v.harmony.clips.map((c) => ({ ...c })) } : null,
@@ -423,24 +513,31 @@ const Model = (() => {
     check(input && Array.isArray(input.people) && Array.isArray(input.rows));
     const n = input.people.length;
     check(n <= MAX_PEOPLE && input.rows.length === n + 1);
-    function take(src, dest) {
-      check(src && typeof src === 'object');
+    function take(src, dest, cover = false) {
+      check(src && typeof src === 'object' && !Array.isArray(src));
       for (const k of Object.keys(dest)) {
         let v = src[k];
         if (typeof dest[k] === 'object') continue;
+        // Earlier cards tinted sharp footage and always faded to black.
+        if (cover && v === undefined && k === 'blur') v = 0;
+        if (cover && v === undefined && k === 'fadeBlack') continue;
         if (v === undefined && ['nameSide', 'width', 'height', 'fadeMs', 'volume', 'muted'].includes(k))
           continue;
         check(typeof v === typeof dest[k]);
         if (typeof v === 'number') {
           check(Number.isFinite(v));
-          if (k === 'duration') check(v >= 0.1 && v <= 86400);
+          if (k === 'duration') check(v >= 0.1 && v <= (cover ? 120 : 86400));
+          else if (k === 'fade') check(v >= 0.1 && v <= 15);
+          else if (k === 'fadeIn') check(v >= 0 && v <= 15);
+          else if (k === 'titleSize') check(v >= 2 && v <= 24);
+          else if (k === 'subtitleSize') check(v >= 1 && v <= 12);
           else if (k === 'volume') check(Number.isInteger(v) && v >= 0 && v <= 200);
           else if (k === 'fadeMs') check(v >= 0 && v <= 800);
           else if (['size', 'nameSize', 'w', 'h', 'width', 'height'].includes(k)) check(v > 0 && v <= 100);
           else if (['zoom', 'bgZoom'].includes(k)) check(v >= 100 && v <= 300);
           else if (['dx', 'dy', 'bgX', 'bgY', 'panX', 'panY'].includes(k)) check(v >= -100 && v <= 100);
           else check(v >= 0 && v <= 100);
-        } else if (k === 'background' || k === 'art') {
+        } else if (k === 'background' || k === 'art' || k === 'image') {
           if ((k === 'art' && v === 'builtin:avatar') || (k === 'background' && v === 'builtin:sky'))
             continue;
           if (k === 'art' && /^builtin:avatar:\d+$/.test(v)) v = art.avatars[Number(v.split(':')[2])];
@@ -451,14 +548,17 @@ const Model = (() => {
                 /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v))
           );
         } else if (typeof v === 'string') {
-          check(v.length <= 300);
-          if (k.toLowerCase().includes('color')) check(/^#[a-f0-9]{6}$/i.test(v));
+          check(v.length <= (k === 'subtitle' ? 4000 : cover && k === 'title' ? 200 : 300));
+          if (k === 'shade' || k.toLowerCase().includes('color')) check(/^#[a-f0-9]{6}$/i.test(v));
         }
         dest[k] = v;
       }
     }
     p.fadeMs = 0; // Projects saved before fades were introduced used hard cuts.
     take(input, p);
+    for (const side of ['intro', 'outro']) {
+      if (input[side] !== undefined) take(input[side], p[side], true);
+    }
     check(ratios.includes(p.ratio));
     resize(p, n);
     take(input.lyric, p.lyric);
@@ -509,9 +609,15 @@ const Model = (() => {
     if (!fadeMs) return 1;
     const { a, b, rise, fall } = envelope(clips, i, fadeMs);
     const x = Math.min(rise ? (time - a) / rise : 1, fall ? (b - time) / fall : 1, 1);
-    return x * x * (3 - 2 * x);
+    return smooth(x);
   }
   function transitioning(p, time) {
+    const card = coverAt(p, time);
+    if (card) {
+      if (card.black === 1) return false;
+      if (card.alpha < 1 || card.black > 0) return true;
+      if (opaque(p[card.side])) return false;
+    }
     const cue = p.rows[p.people.length].find((c) => c.a <= time && time < c.b);
     if (cue && time < cue.a + motionSpan(cue, cue.style?.fx || p.lyric.fx)) return true;
     if (!p.fadeMs || !p.fog) return false;
@@ -534,7 +640,7 @@ const Model = (() => {
     // simultaneous performers and leaves static spans as a single hold.
     function ramp(a, b) {
       const end = Math.min(limit, Math.ceil(b * fps - 1e-8));
-      for (let j = Math.floor(a * fps) + 1; j < end; j++) points.add(j);
+      for (let j = Math.floor(a * fps + 1e-8) + 1; j < end; j++) points.add(j);
     }
     function visit(row, animate) {
       row.forEach(({ a, b }, i) => {
@@ -567,6 +673,33 @@ const Model = (() => {
         add(cue.a + span);
       }
     }
+    // Do not export invisible singer fades or karaoke frames under a static
+    // opaque card. A translucent card still lets those animations show through.
+    const intro = coverTiming(p, 'intro');
+    const outro = coverTiming(p, 'outro');
+    if (intro || outro) {
+      const hiddenUntil = intro && opaque(p.intro) ? intro.b : 0;
+      const hiddenFrom = outro
+        ? opaque(p.outro)
+          ? outro.a + outro.fadeIn
+          : outro.b - outro.hold
+        : p.duration;
+      for (const frame of points) {
+        if (frame && (frame / fps < hiddenUntil || frame / fps >= hiddenFrom)) points.delete(frame);
+      }
+      function transition(start, end) {
+        ramp(start, end);
+        add(end);
+      }
+      if (intro) transition(intro.b - intro.fade, intro.b);
+      if (outro) {
+        transition(outro.a, outro.a + outro.fadeIn);
+        if (outro.fade) {
+          const end = outro.b - outro.hold;
+          transition(end - outro.fade, end);
+        }
+      }
+    }
     return [...points].sort((a, b) => a - b);
   }
   function parseLrc(src, duration) {
@@ -587,6 +720,10 @@ const Model = (() => {
   }
   return {
     MAX_PEOPLE,
+    newCover,
+    coverText,
+    coverTiming,
+    coverAt,
     lyricDefaults,
     lyricEffects,
     lyricProgress,

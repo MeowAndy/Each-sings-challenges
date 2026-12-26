@@ -175,6 +175,7 @@ async function undo(redo = false) {
     Group.restore(state.group);
     ({ person, row, idx, selectedLayer } = state);
     t = clamp(state.t, 0, p.duration);
+    if (media) media.player.currentTime = Math.min(t, media.duration);
     if (!listFor(row)) row = person;
     if (!selected()) idx = -1;
     tab(state.panel);
@@ -216,7 +217,11 @@ function revealRow(i) {
   const sc = $('scroll'),
     lane = $('lane' + i);
   if (!lane || i === count()) return;
-  const pinned = $('scale').offsetHeight + $('wave').offsetHeight + $('lane' + count()).offsetHeight;
+  const pinned =
+    $('scale').offsetHeight +
+    $('coverTrack').offsetHeight +
+    $('wave').offsetHeight +
+    $('lane' + count()).offsetHeight;
   if (lane.offsetTop < sc.scrollTop + pinned) sc.scrollTop = lane.offsetTop - pinned;
   else if (lane.offsetTop + lane.offsetHeight > sc.scrollTop + sc.clientHeight)
     sc.scrollTop = lane.offsetTop + lane.offsetHeight - sc.clientHeight;
@@ -565,7 +570,7 @@ function buildTracks() {
   if (key === shapeKey) return;
   shapeKey = key;
   $('members').replaceChildren();
-  $$('#heads button, #tracks .lane').forEach((e) => e.remove());
+  $$('#heads button:not(#coverTrackHead), #tracks .lane').forEach((e) => e.remove());
   for (const i of order) {
     const head = el('button');
     head.id = 'head' + i;
@@ -709,7 +714,10 @@ trackInput($('name'), (v) => {
   drawRows();
   paint(true);
 });
-trackInput($('project'), (v) => (p.title = v));
+trackInput($('project'), (v) => {
+  p.title = v;
+  if (!p.audioName && p.intro.enabled && p.intro.autoTitle) paint(true);
+});
 trackInput($('words'), (v) => {
   if (row === count() && selected()) {
     selected().text = v;
@@ -746,7 +754,8 @@ function paint(force = false) {
   $('split').disabled = !Group.splitTargets(round(t)).length;
   const order = allRows(),
     indices = order.map((i) => listFor(i).findIndex((c) => t >= c.a && t < c.b));
-  const key = indices.join(',');
+  const cover = Model.coverAt(p, t);
+  const key = indices.join(',') + (cover ? '/' + cover.side + (cover.black === 1 ? '/black' : '') : '');
   const animate = Model.transitioning(p, t),
     redraw = animate || transitioning;
   transitioning = animate;
@@ -766,8 +775,17 @@ function paint(force = false) {
     lane.querySelector('.lit')?.classList.remove('lit');
     lane.querySelector('[data-idx="' + indices[k] + '"]')?.classList.add('lit');
   });
-  $('now').textContent = current.length ? '亮起　' + current.join('、') : '全部蒙灰';
-  $('now').classList.toggle('none', !current.length);
+  $('now').textContent = cover
+    ? cover.side === 'intro'
+      ? '片头'
+      : cover.black === 1
+        ? '黑场'
+        : '片尾'
+    : current.length
+      ? '亮起　' + current.join('、')
+      : '全部蒙灰';
+  $('now').classList.toggle('none', !current.length && !cover);
+  if (cover) $('highlight').hidden = true;
   $('now').title = $('now').textContent;
   if (ready) {
     Stage.draw($('stage'), p, t);
@@ -886,6 +904,7 @@ function drawRows() {
   Group.render();
 }
 function ruler() {
+  CoverEditor.ruler(p);
   const w = $('tracks').clientWidth,
     n = Math.max(2, Math.floor(w / 80)),
     d = p.duration;
@@ -1045,6 +1064,11 @@ tracks.onpointerdown = (e) => {
     lane = e.target.closest('.lane'),
     block = e.target.closest('.clip');
   tracks.setPointerCapture(e.pointerId);
+  const bar = e.target.closest('[data-cover]');
+  if (bar && e.button === 0) {
+    drag = { type: 'cover', side: bar.dataset.cover, id: e.pointerId, left: e.clientX, old: Model.copy(p) };
+    return;
+  }
   if (!lane) {
     drag = { type: 'seek', id: e.pointerId };
     seek(snap(x));
@@ -1076,6 +1100,19 @@ tracks.onpointermove = (e) => {
     return;
   }
   if (!g.moved && Math.abs(e.clientX - g.left) < 2) return;
+  if (g.type === 'cover') {
+    const delta = ((e.clientX - g.left) * p.duration) / tracks.getBoundingClientRect().width;
+    const next = CoverEditor.resize(g.old, g.side, delta);
+    if (!next) return;
+    g.moved = true;
+    p = next;
+    CoverEditor.ruler(p);
+    paint(true);
+    const span = Model.coverTiming(p, g.side);
+    $('now').textContent =
+      (g.side === 'intro' ? '片头　' : '片尾　') + fmt(span.a, 2) + ' – ' + fmt(span.b, 2);
+    return;
+  }
   const y = snap(x);
   let a = g.a,
     b = g.b;
@@ -1125,6 +1162,12 @@ tracks.onpointerup = (e) => {
   const g = drag;
   drag = null;
   if (g.type === 'seek') return;
+  if (g.type === 'cover') {
+    if (!g.moved) return openCovers(g.side);
+    if (['intro', 'outro'].some((side) => p[side].duration !== g.old[side].duration)) remember(g.old);
+    paint(true);
+    return;
+  }
   if (g.type === 'range') return Group.endRight(g);
   if (g.span) return Group.finish(g);
   if (g.moved && g.c) {
@@ -1145,7 +1188,7 @@ tracks.onpointercancel = () => {
   }
   if (drag?.old) {
     p = drag.old;
-    idx = -1;
+    if (drag.type !== 'cover') idx = -1;
     refreshAll();
   }
   drag = null;
@@ -1178,6 +1221,7 @@ function pos(e) {
   return [((e.clientX - r.left) / r.width) * c.width, ((e.clientY - r.top) / r.height) * c.height];
 }
 function hit(e) {
+  if (Model.coverAt(p, t)) return null;
   const [x, y] = pos(e),
     c = $('stage'),
     boxes = Stage.layout(c, p, t);
@@ -1193,7 +1237,7 @@ function hit(e) {
 function showSelection() {
   const layer = selectedLayer;
   let box = null;
-  if (!playing && ready && layer) {
+  if (!playing && ready && layer && !Model.coverAt(p, t)) {
     const b = Stage.layout($('stage'), p, t)[layer];
     box = Array.isArray(b) ? b[person] : b;
     if (layer === 'lyric' && !active(count())) {
@@ -1231,6 +1275,7 @@ const stage = $('stage');
 stage.onpointerdown = (e) => {
   if (e.button !== 0 || working) return;
   pause();
+  if (Model.coverAt(p, t)) return openCovers();
   const item = hit(e);
   if (!item) {
     tab('scene');
@@ -1263,6 +1308,10 @@ stage.onpointerdown = (e) => {
 stage.onpointermove = (e) => {
   const g = focusItem;
   if (!g) {
+    if (Model.coverAt(p, t)) {
+      stage.style.cursor = 'pointer';
+      return outline(null);
+    }
     const item = hit(e);
     stage.style.cursor = item ? 'move' : 'default';
     outline(item);
@@ -1289,6 +1338,30 @@ stage.onlostpointercapture = () => {
   focusItem = null;
   outline(null);
 };
+function openCovers(side = Model.coverAt(p, t)?.side || 'intro') {
+  if (!ready || working || drag || hasDialog()) return;
+  pause();
+  CoverEditor.open({
+    project: p,
+    previous: t,
+    media,
+    fonts,
+    imageSource,
+    side,
+    commit(draft, side, still) {
+      remember();
+      p = draft;
+      if (p[side].enabled) seek(side === 'intro' ? 0 : still);
+      refreshAll();
+      note('片头片尾设置已应用');
+    },
+  });
+}
+for (const button of ['editCovers', 'coverTrackHead']) action(button, () => openCovers());
+for (const bar of $$('#coverTrack button'))
+  bar.onclick = (e) => {
+    if (!e.detail) openCovers(bar.dataset.cover);
+  };
 action('enlarge', () => {
   $('enlarge').textContent = document.querySelector('main').classList.toggle('large')
     ? '退出放大'

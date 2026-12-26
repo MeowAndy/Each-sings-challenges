@@ -228,7 +228,7 @@ window.FontGallery = (() => {
       if (view === session) $('fontImport').disabled = false;
     }
   }
-  function open({ name, sample, family, apply }) {
+  function open({ name, title, sample, family, apply }) {
     if (dialog.open) return;
     session?.unsubscribe?.();
     session = {
@@ -239,7 +239,7 @@ window.FontGallery = (() => {
       imports: [],
       tiles: new Map(),
     };
-    $('fontTitle').textContent = name ? '姓名字体库' : '歌词字体库';
+    $('fontTitle').textContent = title || (name ? '姓名字体库' : '歌词字体库');
     $('fontSearch').value = $('fontCategory').value = '';
     $('fontProgress').hidden = true;
     $('fontImport').disabled = false;

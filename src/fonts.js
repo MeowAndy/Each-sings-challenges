@@ -66,9 +66,14 @@
     return ready;
   }
   function missing(project) {
-    return [...new Set([project.lyric.font, ...project.people.map((p) => p.nameFont)])].filter(
-      (f) => remote.test(f) && !available.has(f)
-    );
+    return [
+      ...new Set([
+        project.lyric.font,
+        project.intro?.font,
+        project.outro?.font,
+        ...project.people.map((p) => p.nameFont),
+      ]),
+    ].filter((f) => remote.test(f) && !available.has(f));
   }
   async function restore(project) {
     await Promise.allSettled(

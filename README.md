@@ -2,7 +2,7 @@
 
 给一首歌配上人物头像和逐句歌词，谁在唱，谁的头像就亮起。可以做双人对唱、经典八人挑战，也能给最多 100 位主唱安排时间，每人还能配一个和声头像。
 
-[下载 Windows x64 安装包](https://github.com/MeowAndy/Each-sings-challenges/releases/latest) · [查看全部版本](https://github.com/MeowAndy/Each-sings-challenges/releases) · [1.1.5 更新说明](docs/releases/1.1.5.md) · [艺术字库](https://github.com/MeowAndy/Each-sings-challenges-wordart) · [在线字体库](https://github.com/MeowAndy/Each-sings-challenges-fonts)
+[下载 Windows x64 安装包](https://github.com/MeowAndy/Each-sings-challenges/releases/latest) · [查看全部版本](https://github.com/MeowAndy/Each-sings-challenges/releases) · [1.1.6 更新说明](docs/releases/1.1.6.md) · [艺术字库](https://github.com/MeowAndy/Each-sings-challenges-wordart) · [在线字体库](https://github.com/MeowAndy/Each-sings-challenges-fonts)
 
 ![20 人布局示例，主唱和声分轨，歌词紧贴音频下方](docs/editor.png)
 
@@ -27,7 +27,15 @@
 3. **调整画面。** 单独或批量替换头像，修改姓名、头像裁切和不透明度。默认上排姓名在头像下方，下排姓名在头像上方，也可单独调整方向。拖动头像可以带着姓名移动，拖姓名则只调文字。到“画面”中替换背景、调整灰雾深浅。
 4. **安排亮起时间。** 在人物轨道的空白处横拖，画出亮起区间。也可选中歌手或和声轨，边听歌边按 `I` 标记起点，再按一次 `I` 标记终点。用 `I` 标记的时段与同一轨道上的旧区间相接或重叠时会合并。拖动两端微调起止，拖动中间平移整段。
 5. **编辑歌词。** 在金色歌词轨上拖出区间并输入歌词，或点击“当前歌词”右侧的“导入 LRC”按钮，选择带时间标签的 LRC 文件。歌词与人物独立换段。歌词和半透明白底可以分别移动，文字支持调整字体、字号、对齐、描边和不透明度。调整“歌词区宽度”可以改变长句的换行位置，“歌词区限高”限制多行文字占用的高度。
-6. **保存和导出。** 用 `Ctrl+S` 保存可继续编辑的工程，点右上角“导出视频”生成成片。先选好画幅，再选格式、分辨率、帧率和画质。导出中可以取消，编码完成后才会替换同名视频。
+6. **添加片头片尾。** 点击画幅旁的“片头片尾”，按需启用片头或片尾。点“应用设置”后，时间轴首尾会出现色块。点击色块可重新编辑，拖动色块可调整时长。
+7. **保存和导出。** 用 `Ctrl+S` 保存可继续编辑的工程，点右上角“导出视频”生成成片。先选好画幅，再选格式、分辨率、帧率和画质。导出中可以取消，编码完成后才会替换同名视频。
+
+### 在虚化的画面上显示歌名和挑战结果
+
+- **片头**默认从音频文件名提取歌名，没有音频时使用工程名。歌手名单跟随主唱和和声，自动去重换行。可以直接改字，也能重新开启“跟随歌名”和“跟随歌手”。片头最后几秒，文字与虚化一起渐隐，露出清晰的合唱画面。
+- **片尾**可点“挑战成功”或“挑战失败”，也可以自定标题、填写多行寄语。默认淡入后逐渐变黑。取消勾选“渐黑”，结果和头像会留到最后一帧。
+- **背景虚化**控制头像、歌词和背景的模糊程度，底下的亮起和歌词切换照常播放。**蒙版浓度**控制遮罩颜色的深浅，调到 100% 会完全遮住底图。选择图片可以换成独立封面，移除图片即可恢复合唱画面。两段都能调整字体、字号和颜色。在预览上拖动可移动文字，双击居中。
+- **时长**包含展示和渐变时间。默认每段 5 秒，分别占用原视频的开头和结尾。总时长、音频、歌词和亮起时间保持不变。曲子太短时两段会按比例缩短，面板显示实际时间。点“播放预览”可随歌曲试听，也可拖动进度条检查任一时刻。取消会放弃这次设置，应用后可按一次 `Ctrl+Z` 撤销。
 
 ### 给歌词加效果
 
@@ -160,6 +168,7 @@ npm run check:roster
 npm run check:group
 npm run check:volume
 npm run check:lyrics
+npm run check:covers
 npm run check:wordart
 npm run check:updates
 npm run check:hires
@@ -175,6 +184,7 @@ npm run dist
 - `npm run check:group` 验证右键选择、局部熄灭、合唱同步、批量撤销和重开工程。
 - `npm run check:roster`、`npm run check:editing`、`npm run check:fade` 分别验证人数变更、编辑和撤销、导出视频中的和声亮度与中文字形。
 - `npm run check:lyrics` 逐一预览 16 套经典样式，检查单句覆盖、撤销、重开和导出 MP4 动画帧。
+- `npm run check:covers` 从旧工程开始，验证片头片尾开关、挑战结果、时间轴拖动、撤销和重开，并解码 1080p MP4 检查虚化、亮起变化、渐隐和黑场。
 - `npm run check:wordart` 检查艺术字同步、搜索、收藏、离线重开，并对比 128 套样式的预览与 MP4 成片。设置 `ESC_REQUIRE_CATALOG=1` 可要求必须成功连接 GitHub。
 - `npm run check:updates` 在独立测试环境模拟新版提示、保存与跳过保存、取消下载和重试，不会安装软件。
 - `npm run check:volume` 检查音量与静音。 `npm run check:hires` 实际导出高帧率与 8K 成片。 `npm run check:fonts` 联网取一份字体，再离线验证工程重开。

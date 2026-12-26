@@ -1,0 +1,452 @@
+#viewerTop #editCovers {
+  color: var(--mint);
+  border-color: #385b51;
+  padding-inline: 10px;
+}
+#editCovers.enabled::before,
+#coverSides .enabled::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--mint);
+  border-radius: 50%;
+}
+#viewerTop #editCovers:hover,
+#viewerTop #editCovers.enabled {
+  background: #213b35;
+}
+#rail.hasCovers {
+  --card-height: clamp(22px, var(--lane), 30px);
+  max-height: calc(9 * var(--lane) + var(--ruler) + var(--wave) + var(--card-height) + 1px);
+}
+#rail.hasCovers #wave,
+#rail.hasCovers .audioHead {
+  top: calc(var(--ruler) + var(--card-height));
+}
+#rail.hasCovers .lane.lyr,
+#rail.hasCovers #heads .words {
+  top: calc(var(--ruler) + var(--card-height) + var(--wave));
+}
+#coverTrack,
+#heads #coverTrackHead {
+  position: sticky;
+  z-index: 4;
+  top: var(--ruler);
+  height: var(--card-height);
+  border-bottom: 1px solid #293636;
+  background: #172222;
+  color: var(--mint);
+  padding: 0 12px;
+}
+#coverTrack {
+  cursor: ew-resize;
+  display: grid;
+  align-items: center;
+  padding: 0;
+  grid-template-columns: var(--intro) auto var(--outro);
+}
+#coverTrackTip {
+  grid-column: 2;
+  font-size: 12px;
+  color: #9badab;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#coverTrack button {
+  position: absolute;
+  top: 8%;
+  height: 84%;
+  min-height: 0;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: ew-resize;
+  line-height: 1;
+  padding: 0;
+  min-width: 6px;
+}
+#coverIntroBar {
+  left: 0;
+  width: var(--intro);
+  color: #abffe1;
+  background: linear-gradient(90deg, #296453 var(--finish), #193833);
+}
+#coverOutroBar {
+  right: 0;
+  width: var(--outro);
+  color: #ffe5ab;
+  background: linear-gradient(90deg, #3b3124, #72552e var(--start), #72552e var(--finish), #302619);
+}
+#coverTrack button::after {
+  content: '';
+  position: absolute;
+  width: 3px;
+  border-inline: 1px solid;
+  height: 58%;
+  opacity: 0.85;
+}
+#coverIntroBar::after {
+  right: 2px;
+}
+#coverOutroBar::after {
+  left: 2px;
+}
+#coverTrack button:hover,
+#coverTrack button:active {
+  filter: brightness(1.28);
+}
+#coverTrack button span {
+  overflow: hidden;
+  margin: 0 7px;
+}
+#coverTrack.showEdgeLabels button:has(span:empty)::before {
+  position: absolute;
+  pointer-events: none;
+}
+.showEdgeLabels #coverIntroBar:has(span:empty)::before {
+  content: '片头';
+  left: calc(100% + 7px);
+}
+.showEdgeLabels #coverOutroBar:has(span:empty)::before {
+  content: '片尾';
+  right: calc(100% + 7px);
+}
+#coverDlg {
+  width: min(1160px, 95vw);
+  height: min(720px, 93vh);
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+#coverDlg[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.coverHead,
+.coverFooter {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 23px;
+}
+.coverHead {
+  border-bottom: 1px solid var(--line);
+}
+.coverHead h1 {
+  font-size: 18px;
+  margin-right: 20px;
+}
+#coverSides {
+  border: 0;
+  gap: 18px;
+}
+#coverSides button {
+  font-size: 15px;
+  padding: 17px 10px 15px;
+}
+#coverSides [aria-pressed='true'] {
+  color: var(--mint);
+  border-color: currentColor;
+  font-weight: 600;
+}
+#coverEnabled {
+  appearance: none;
+  background: #45504f;
+  border: none;
+  border-radius: 20px;
+  padding: 3px;
+  width: 36px;
+  min-height: 20px;
+  height: 20px;
+  margin: 0;
+  cursor: pointer;
+}
+#coverEnabled::before {
+  display: block;
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--fg);
+}
+#coverEnabled:checked {
+  background: var(--mint);
+}
+#coverEnabled:checked::before {
+  transform: translateX(16px);
+  background: #17322b;
+}
+.coverSwitch {
+  cursor: pointer;
+  color: var(--fg);
+  font-weight: 600;
+}
+.coverBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(365px, 35%, 420px);
+  min-height: 0;
+}
+.coverBody section {
+  min-width: 0;
+  min-height: 0;
+}
+.coverPlayer {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+  padding: 18px 22px 16px;
+  background: #141a1b;
+  gap: 14px;
+}
+#coverRange,
+#coverClock,
+#coverSummary {
+  font-variant-numeric: tabular-nums;
+}
+#coverRange {
+  font-size: 13px;
+  font-weight: 500;
+}
+#coverState {
+  color: var(--mint);
+}
+#coverViewport {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: #090d0e;
+  border-radius: 6px;
+}
+#coverPreview {
+  max-width: 100%;
+  max-height: 100%;
+  cursor: move;
+  touch-action: none;
+}
+.coverScrub {
+  gap: 14px;
+}
+.coverRail {
+  display: grid;
+  position: relative;
+  flex: 1;
+  align-items: center;
+}
+#coverPhases {
+  height: 6px;
+  width: calc(100% - 10px);
+  left: 5px;
+  border-radius: 4px;
+  position: absolute;
+  pointer-events: none;
+}
+#coverSeek {
+  appearance: none;
+  position: relative;
+  height: 22px;
+  background: none;
+  cursor: pointer;
+}
+#coverSeek::-webkit-slider-thumb {
+  appearance: none;
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  background: #effaf4;
+  border: 1px solid var(--mint);
+  box-shadow: 0 1px 4px #000a;
+}
+#coverPlay {
+  min-width: 80px;
+  color: var(--mint);
+}
+#coverClock {
+  font-size: 13px;
+}
+.coverTimes {
+  display: flex;
+  gap: 14px;
+}
+.coverTimes > * {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.coverEndMode {
+  gap: 6px;
+}
+#coverFadeBlack {
+  width: 14px;
+  min-height: 14px;
+  height: 14px;
+  cursor: pointer;
+  margin: 0;
+  accent-color: var(--mint);
+}
+#coverFadeBlack:not([hidden]) + label {
+  cursor: pointer;
+}
+#coverFade:disabled,
+#coverBlur:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.coverTimes input {
+  font-variant-numeric: tabular-nums;
+}
+#coverTimingHint {
+  line-height: 1.5;
+  min-height: 18px;
+}
+#coverTimingHint.adjusted {
+  color: var(--gold);
+}
+.coverForm {
+  padding: 18px 22px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+}
+.coverForm > * {
+  flex-shrink: 0;
+}
+.coverForm .row {
+  min-height: 22px;
+}
+.coverForm .link {
+  font-size: 12px;
+}
+#coverResults {
+  display: flex;
+  gap: 6px;
+}
+#coverResults button {
+  min-height: 24px;
+  padding: 2px 9px;
+  font-size: 12px;
+  border-radius: 5px;
+}
+#coverSuccess[aria-pressed='true'] {
+  color: #a9f9da;
+  background: #21443a;
+  border-color: #387960;
+}
+#coverFailure[aria-pressed='true'] {
+  color: #ffccb9;
+  background: #482f2a;
+  border-color: #885747;
+}
+.coverForm .link[aria-pressed='false'] {
+  color: var(--dim);
+}
+.coverForm .link[aria-pressed='true']::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+.coverForm b,
+.coverForm .row > label:not(.inline) {
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+}
+.coverForm textarea {
+  min-height: 70px;
+  max-height: 155px;
+}
+.coverFontRow {
+  margin: 6px 0 2px;
+}
+#coverFont {
+  flex: 1;
+}
+.coverSlider {
+  display: grid;
+  grid-template-columns: 62px minmax(60px, 1fr) 46px 32px;
+  align-items: center;
+  gap: 10px;
+  min-height: 29px;
+}
+.coverSlider output {
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.coverSlider input[type='color'] {
+  width: 100%;
+  height: 26px;
+}
+#coverBlurRow {
+  grid-template-columns: 62px minmax(60px, 1fr) 46px;
+}
+.coverPosition {
+  margin: 3px 0;
+}
+.coverPosition label {
+  gap: 6px;
+  cursor: pointer;
+}
+#coverOrnament {
+  width: 15px;
+  min-height: 15px;
+  margin: 0;
+  accent-color: var(--mint);
+}
+.coverImageRow {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  padding-top: 16px;
+}
+.coverFooter {
+  border-top: 1px solid var(--line);
+  padding-block: 15px;
+}
+#coverSummary {
+  flex: 1;
+  margin-left: 10px;
+}
+#coverApply {
+  min-width: 96px;
+}
+@media (max-height: 735px) {
+  .coverHead h1 {
+    font-size: 16px;
+  }
+  #coverSides button {
+    padding-block: 11px;
+  }
+  .coverPlayer,
+  .coverForm {
+    padding: 12px 16px;
+  }
+  .coverPlayer {
+    gap: 9px;
+  }
+  .coverFooter {
+    padding-block: 10px;
+  }
+  .coverForm {
+    gap: 6px;
+  }
+  .coverForm textarea {
+    min-height: 55px;
+  }
+  .coverImageRow {
+    padding-top: 10px;
+    margin-top: 1px;
+  }
+  .coverFontRow {
+    margin: 2px 0;
+  }
+}
+@media (max-width: 1120px) {
+  #viewerTop > span {
+    display: none;
+  }
+}
