@@ -4,14 +4,9 @@ const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const profiles = require('./export-profiles.js');
 
-// Constant-quality video. Each row gives x264 CRF, VP9 CRF, AAC and Opus kb/s.
-const presets = {
-  small: [25, 38, 128, 96],
-  standard: [21, 31, 192, 128],
-  high: [17, 24, 256, 160],
-  master: [14, 17, 320, 192],
-};
+const vp9Quality = { small: 38, standard: 31, high: 24, master: 17 };
 
 function checkAbort(signal) {
   if (signal?.aborted) {
@@ -53,8 +48,43 @@ function timeline(frames, count, fps) {
   return lines.join('\n');
 }
 
-function argumentsFor({ audio, fps, duration, format, quality }, list, target, count) {
-  const [h264, vp9, aac, opus] = presets[quality];
+async function frameSize(dir, file) {
+  const fd = await fs.open(path.join(dir, file), 'r').catch(() => {
+    throw Error('视频编码失败，无法读取视频快照。');
+  });
+  try {
+    const head = Buffer.alloc(24);
+    const { bytesRead } = await fd.read(head, 0, head.length, 0);
+    return profiles.pngSize(head.subarray(0, bytesRead));
+  } finally {
+    await fd.close();
+  }
+}
+
+async function inspect({ dir, frames, width, height, fps, signal }) {
+  // Read only PNG headers. Also cover callers that omit the advertised size.
+  const [w, h] = await frameSize(dir, frames[0].file);
+  if ((width !== undefined || height !== undefined) && (width !== w || height !== h))
+    throw Error('视频快照尺寸与导出设置不一致。');
+  if (!profiles.validate(w, h, fps)) throw Error('不支持此分辨率或帧率组合。');
+  const files = [...new Set(frames.map(({ file }) => file))];
+  for (let start = 1; start < files.length; start += 8) {
+    checkAbort(signal);
+    const sizes = await Promise.all(files.slice(start, start + 8).map((file) => frameSize(dir, file)));
+    if (sizes.some(([x, y]) => x !== w || y !== h)) throw Error('视频快照尺寸不一致。');
+  }
+  return { width: w, height: h };
+}
+
+function argumentsFor(
+  { audio, fps, duration, format, quality, width, height, volume = 100 },
+  list,
+  target,
+  count
+) {
+  const kbps = profiles.kbps(width, height, quality);
+  const bitrate = kbps + 'k';
+  const large = profiles.fpsList(width, height).at(-1) === 30;
   const webm = format === 'webm';
   const video = [
     'scale=in_range=full:out_range=tv:out_color_matrix=bt709',
@@ -66,6 +96,7 @@ function argumentsFor({ audio, fps, duration, format, quality }, list, target, c
   const audioFilters = [
     'aresample=48000',
     'asetpts=N/SR/TB',
+    ...(volume === 100 ? [] : ['volume=' + volume / 100]),
     'apad',
     'atrim=end_sample=' + Math.max(1, Math.round(duration * 48000)),
   ].join(',');
@@ -79,6 +110,11 @@ function argumentsFor({ audio, fps, duration, format, quality }, list, target, c
     '-progress',
     'pipe:1',
     '-n',
+    // Keep peak memory bounded when a single 8K RGBA surface is 135 MiB.
+    '-filter_threads',
+    large ? '2' : '4',
+    '-threads:v',
+    large ? '1' : '2',
     '-protocol_whitelist',
     'file',
     '-f',
@@ -114,28 +150,50 @@ function argumentsFor({ audio, fps, duration, format, quality }, list, target, c
     String(fps * 2),
     '-pix_fmt',
     'yuv420p',
+    '-threads:v',
+    large ? '2' : '6',
+    '-b:v',
+    bitrate,
+    '-maxrate:v',
+    bitrate,
+    '-bufsize:v',
+    2 * kbps + 'k',
     ...(webm
       ? [
+          // VP9 constrained quality uses a rate target, without hard-CBR filler.
           '-c:v',
           'libvpx-vp9',
           '-crf',
-          String(vp9),
-          '-b:v',
-          '0',
+          String(vp9Quality[quality]),
           '-deadline',
-          'good',
+          large ? 'realtime' : 'good',
           '-cpu-used',
-          '4',
+          large ? '6' : '4',
           '-row-mt',
           '1',
-          '-threads',
-          '8',
+          ...(large ? ['-lag-in-frames', '0', '-tile-columns', '2'] : []),
           '-c:a',
           'libopus',
-          '-b:a',
-          opus + 'k',
+          '-vbr',
+          'off',
         ]
-      : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(h264), '-c:a', 'aac', '-b:a', aac + 'k']),
+      : [
+          '-c:v',
+          'libx264',
+          '-preset',
+          'veryfast',
+          ...(large ? ['-tune', 'zerolatency'] : []),
+          '-minrate:v',
+          bitrate,
+          // Use hard-CBR filler directly. MP4 disallows the nal-hrd=cbr flag.
+          // A full initial VBV also keeps a short, static clip at the target.
+          '-x264-params',
+          'filler=1:force-cfr=1:vbv-init=1',
+          '-c:a',
+          'aac',
+        ]),
+    '-b:a',
+    '320k',
     '-ac',
     '2',
     '-ar',
@@ -185,10 +243,15 @@ async function run(ffmpeg, args, duration, signal, progress) {
 async function encode(options) {
   const { ffmpeg, dir, frames, audio, output, duration, fps, format, quality, signal, onProgress } = options;
   checkAbort(signal);
+  const { volume = 100 } = options;
+  if (!Number.isInteger(volume) || volume < 0 || volume > 200)
+    throw new Error('音量必须是 0 到 200 的整数。');
   if (
     !['mp4', 'mov', 'mkv', 'webm'].includes(format) ||
-    !Object.hasOwn(presets, quality) ||
-    ![24, 25, 30, 50, 60].includes(fps) ||
+    !Object.hasOwn(vp9Quality, quality) ||
+    !Number.isInteger(fps) ||
+    fps < 1 ||
+    fps > 120 ||
     !Number.isFinite(duration) ||
     duration <= 0 ||
     duration > 86400
@@ -204,6 +267,8 @@ async function encode(options) {
   }
   const count = Math.max(1, Math.ceil(duration * fps - 1e-8));
   const manifest = timeline(frames, count, fps);
+  const size = await inspect(options);
+  checkAbort(signal);
   const id = 'each-sings-' + randomUUID();
   const list = path.resolve(dir, id + '.ffconcat');
   // Encode alongside the destination so rename is a same-volume commit. In
@@ -222,7 +287,7 @@ async function encode(options) {
   progress(0);
   try {
     await fs.writeFile(list, manifest, { flag: 'wx' });
-    await run(ffmpeg, argumentsFor(options, list, target, count), duration, signal, progress);
+    await run(ffmpeg, argumentsFor({ ...options, ...size }, list, target, count), duration, signal, progress);
     const result = await fs.stat(target);
     if (!result.size) throw new Error('导出的视频为空。');
     checkAbort(signal);

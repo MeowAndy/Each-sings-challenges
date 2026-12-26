@@ -69,7 +69,17 @@ function fail(e) {
   );
   if (!$('error').open) $('error').showModal();
 }
-const guarded = new Set(['load', 'open', 'save', 'saveAs', 'template', 'new', 'defaultArt', 'original']);
+const guarded = new Set([
+  'export',
+  'load',
+  'open',
+  'save',
+  'saveAs',
+  'template',
+  'new',
+  'defaultArt',
+  'original',
+]);
 $('busy').oncancel = (e) => e.preventDefault();
 async function guard(fn) {
   if (working) return;
@@ -252,6 +262,7 @@ const fonts = [
 ];
 function controls(id, getter, items) {
   for (const [key, label, min, max, step = 1] of items) {
+    const target = () => getter(key);
     const wrap = el('label', 'adjust'),
       options = Array.isArray(min),
       type = options ? 'select' : min === 'color' ? 'color' : 'range';
@@ -275,7 +286,7 @@ function controls(id, getter, items) {
         (typeof v === 'number' ? Number(v.toFixed(2)) : v) + (key === 'fadeMs' ? ' ms' : '%');
     };
     bindings.push(() => {
-      const obj = getter();
+      const obj = target();
       if (!obj) return;
       const v = obj[key];
       input.value = v;
@@ -300,9 +311,9 @@ function controls(id, getter, items) {
     });
     trackInput(input, (v) => {
       selectedLayer = layer;
-      getter()[key] = type === 'range' ? Number(v) : v;
+      target()[key] = type === 'range' ? Number(v) : v;
       if (key === 'corner') {
-        getter().dx = getter().dy = 0;
+        target().dx = target().dy = 0;
         for (const f of bindings) f();
       }
       update(v);
@@ -442,7 +453,13 @@ controls('nameStyles', who, [
   ['dx', '水平偏移', -100, 100, 0.1],
   ['dy', '垂直偏移', -100, 100, 0.1],
 ]);
-controls('textStyles', () => p.lyric, [
+// Position and font are shared. Per-cue overrides only affect appearance.
+function lyricTarget(key) {
+  if (row === count() && selected()?.style && ['color', 'stroke', 'strokeColor', 'opacity'].includes(key))
+    return selected().style;
+  return p.lyric;
+}
+controls('textStyles', lyricTarget, [
   ['font', '歌词字体', fonts],
   ['size', '歌词字号', 1, 20, 0.1],
   ['width', '歌词区宽度', 1, 100],
@@ -458,7 +475,7 @@ controls('textStyles', () => p.lyric, [
     ],
   ],
 ]);
-controls('extraText', () => p.lyric, [
+controls('extraText', lyricTarget, [
   ['opacity', '不透明度', 0, 100],
   ['x', '水平位置', 0, 100, 0.1],
   ['y', '垂直位置', 0, 100, 0.1],
@@ -484,39 +501,63 @@ controls('sceneStyles', () => p, [
 function fontGallery(name) {
   const target = name ? who() : p.lyric,
     key = name ? 'nameFont' : 'font';
-  $('fontTitle').textContent = name ? '姓名字体库' : '歌词字体库';
-  $('fontCards').replaceChildren();
-  const sample =
-    (name ? who().name : selected()?.text || active(count())?.text)?.split('\n')[0] || '山湖之间的歌';
-  for (const f of FontLibrary.list) {
-    const btn = el('button'),
-      description = el('small'),
-      title = el('b'),
-      style = el('em'),
-      preview = el('span');
-    title.textContent = f.name;
-    style.textContent = f.style;
-    description.append(title, style);
-    preview.style.fontFamily = f.family;
-    preview.textContent = sample;
-    btn.append(description, preview);
-    btn.classList.toggle('active', target[key] === f.family);
-    btn.onclick = () => {
-      if (target[key] !== f.family) {
+  const sample = (name ? who().name : selected()?.text || active(count())?.text)?.split('\n')[0];
+  FontGallery.open({
+    name,
+    sample,
+    family: target[key],
+    apply(family) {
+      if (target[key] !== family) {
         remember();
-        target[key] = f.family;
+        target[key] = family;
       }
       selectedLayer = name ? 'names' : 'lyric';
-      $('fontDlg').close();
       sync();
       paint(true);
-    };
-    $('fontCards').append(btn);
-  }
-  $('fontDlg').showModal();
+    },
+  });
 }
 action('nameLibrary', () => fontGallery(true));
 action('lyricLibrary', () => fontGallery(false));
+function editLyrics(art) {
+  pause();
+  const cue = row === count() ? selected() : null;
+  LyricEffects.open({
+    project: p,
+    cue,
+    time: t,
+    art,
+    apply(style, scope, overwrite) {
+      remember();
+      if (scope === 'cue') cue.style = style;
+      else {
+        Object.assign(p.lyric, style);
+        if (overwrite) for (const clip of p.rows[count()]) delete clip.style;
+      }
+      selectedLayer = 'lyric';
+      const fx = cue?.style?.fx || p.lyric.fx;
+      const atEntrance = cue && fx && fx.motion !== 'karaoke' && Model.lyricProgress(cue, fx, t) < 0.15;
+      if (cue && cue.a < p.duration && (active(count()) !== cue || atEntrance)) {
+        seek((cue.a + Math.min(p.duration, cue.b)) / 2);
+        followPlayhead();
+      }
+      sync();
+      drawRows();
+      paint(true);
+      note(scope === 'cue' ? '已应用到选中这句' : overwrite ? '全曲歌词已统一样式' : '已更新全曲默认样式');
+    },
+  });
+}
+action('lyricEffects', () => editLyrics(false));
+action('lyricArt', () => editLyrics(true));
+action('inheritLyric', () => {
+  if (row !== count() || !selected()?.style) return;
+  remember();
+  delete selected().style;
+  sync();
+  drawRows();
+  paint(true);
+});
 let shapeKey = '';
 function buildTracks() {
   const order = allRows(),
@@ -569,6 +610,7 @@ $('heads').addEventListener(
 );
 function sync() {
   buildTracks();
+  syncVolume();
   const c = selected(),
     isText = row === count();
   $('personCount').textContent = count() + ' 人';
@@ -589,6 +631,7 @@ function sync() {
   $('b').value = c?.b ?? round(Math.min(p.duration, start + 5));
   $('apply').textContent = c ? '应用时间' : '添加区间';
   $('drop').disabled = !c;
+  $('lyricScope').hidden = !(isText && c?.style);
   $('words').disabled = !(c && row === count());
   $('words').value = row === count() && c ? c.text : '';
   $('place').textContent = slot(person);
@@ -749,6 +792,37 @@ function pause() {
   showSelection();
   $('playIcon').setAttribute('d', 'M7 4v16l13-8Z');
 }
+function syncVolume() {
+  const silent = p.muted || !p.volume;
+  media?.setVolume(p.volume, p.muted);
+  $('volume').value = p.volume;
+  $('volume').setAttribute('aria-valuetext', p.volume + '%' + (silent ? '，静音' : ''));
+  $('mute').setAttribute('aria-pressed', String(silent));
+  $('mute').title = silent ? '取消静音' : '静音（预听和导出）';
+  $('soundWave').setAttribute('d', silent ? 'M16 9l6 6m-6 0 6-6' : 'M16 8q4 4 0 8M19 5q7 7 0 14');
+  $('volumeReset').textContent = p.volume + '%';
+  $('volumeReset').classList.toggle('boost', p.volume > 100);
+  $('volumeReset').title = (p.volume > 100 ? '放大后可能出现削波失真。' : '') + '点击恢复原音量 100%';
+}
+trackInput($('volume'), (v) => {
+  p.volume = Number(v);
+  p.muted = false;
+  syncVolume();
+});
+action('mute', () => {
+  remember();
+  p.muted = !(p.muted || !p.volume);
+  if (!p.volume) p.volume = 100;
+  syncVolume();
+});
+action('volumeReset', () => {
+  if (p.volume === 100 && !p.muted) return;
+  remember();
+  p.muted = false;
+  p.volume = 100;
+  syncVolume();
+});
+$('volume').ondblclick = () => $('volumeReset').click();
 function play() {
   if (playing) {
     pause();
@@ -763,7 +837,7 @@ function play() {
   usingAudio = !!media && t < media.duration;
   if (usingAudio) {
     media.player.currentTime = t;
-    media.player.play().catch((e) => {
+    media.play().catch((e) => {
       if (e.name !== 'AbortError') {
         pause();
         fail(e);
@@ -804,7 +878,7 @@ function drawRows() {
       const text = i === count() ? c.text : display(i);
       node.title = text + '  ' + fmt(c.a, 3) + ' – ' + fmt(c.b, 3);
       const label = el('span');
-      label.textContent = text;
+      label.textContent = (c.style ? '✦ ' : '') + text;
       node.append(el('i', 'start'), label, el('i', 'end'));
       lane.append(node);
     });
@@ -900,7 +974,7 @@ action('split', () => {
   for (const i of ids) {
     const clips = listFor(i),
       c = active(i, v);
-    clips.splice(clips.indexOf(c) + 1, 0, { ...c, a: v });
+    clips.splice(clips.indexOf(c) + 1, 0, { ...Model.copyClip(c), a: v });
     c.b = v;
   }
   const target = ids.includes(row) ? row : ids[0];
@@ -1431,10 +1505,17 @@ action('open', async () => {
   }
   if (Boolean(q.audioName) !== Boolean(file.audio?.length)) throw Error('工程音频不完整。');
   await Stage.prepare(q);
+  const missingFonts = await FontLibrary.restore(q);
   const sound = file.audio?.length ? await Soundtrack.load(file.audio, q.audioName) : null;
   await desktop.accept();
   await replaceProject(q, file.audio, sound, file.template);
-  note(file.template ? '已套用排版模板，请导入新歌曲。' : '工程已打开');
+  note(
+    missingFonts.length
+      ? '有缺失字体，暂用备用字形。请在字体库下载或导入：' + missingFonts.join('、')
+      : file.template
+        ? '已套用排版模板，请导入新歌曲。'
+        : '工程已打开'
+  );
 });
 async function save(as, template) {
   pause();
@@ -1462,32 +1543,85 @@ action('template', () => save(true, true));
 action('help', () => $('guide').showModal());
 action('updates', () => desktop.updates());
 for (const btn of $$('[data-close]')) btn.onclick = () => btn.closest('dialog').close();
-function summary() {
-  const [w, h] = Model.size(p.ratio, +$('res').value);
-  $('videoInfo').textContent =
-    w + ' × ' + h + '   ·   ' + $('fps').value + ' fps   ·   ' + fmt(p.duration, 2);
-  $('audioInfo').textContent =
-    (media ? (p.duration > media.duration + 0.001 ? '音频结束后静音' : '包含原音频') : '无音频，将配静音轨') +
-    '  /  48 kHz 立体声';
+function exportSize() {
+  const ratio = $('exportRatio').value;
+  return Model.size(ratio === 'project' ? p.ratio : ratio, +$('res').value);
 }
-action('export', () => {
-  pause();
-  const edge = $('res').value || '1080';
-  $('res').replaceChildren();
-  for (const n of [720, 1080, 1440, 2160]) {
-    const [w, h] = Model.size(p.ratio, n);
-    $('res').add(
-      new Option(w + ' × ' + h + '　' + (n === 2160 && Math.max(w, h) === 3840 ? '4K UHD' : n + 'p'), n)
-    );
+function summary() {
+  const [w, h] = exportSize(),
+    allowed = ExportProfiles.fpsList(w, h);
+  const fps = allowed.includes(+$('fps').value) ? +$('fps').value : 30;
+  if ($('fps').dataset.list !== allowed.join(',')) {
+    $('fps').replaceChildren(...allowed.map((n) => new Option(n + ' FPS', n)));
+    $('fps').dataset.list = allowed.join(',');
   }
-  $('res').value = edge;
+  $('fps').value = String(fps);
+  const bitrate = ExportProfiles.kbps(w, h, $('quality').value);
+  const webm = $('format').value === 'webm';
+  $('bitrate').textContent =
+    (webm ? '视频目标 ' : '视频 ') + bitrate.toLocaleString('en-US') + ' kbps　·　音频 320 kbps';
+  $('rateTips').textContent =
+    (webm ? 'WebM 使用可变码率，静态画面实际码率可能较低。' : '') +
+    (allowed.at(-1) === 30 ? '8K 最高 30 FPS，建议预留充足内存与磁盘空间。' : '4K 及以下最高 120 FPS。');
+  const megabytes = ((bitrate + 320) * p.duration) / 8000;
+  $('videoInfo').textContent =
+    w +
+    ' × ' +
+    h +
+    '　·　' +
+    fps +
+    ' FPS　·　' +
+    fmt(p.duration, 1) +
+    '　·　约 ' +
+    (megabytes >= 1000 ? (megabytes / 1000).toFixed(2) + ' GB' : Math.ceil(megabytes) + ' MB');
+  $('audioInfo').textContent =
+    (media
+      ? p.muted || !p.volume
+        ? '静音导出'
+        : '音量 ' +
+          p.volume +
+          '%' +
+          (p.duration > media.duration + 0.001 ? ' · 尾段静音' : '') +
+          (p.volume > 100 ? ' · 放大可能失真' : '')
+      : '无音频，将配静音轨') + '　·　48,000 Hz 立体声';
+}
+function resolutions() {
+  const choice = $('exportRatio').value,
+    ratio = choice === 'project' ? p.ratio : choice;
+  const dci = ratio === '256:135';
+  const old = $('res').value;
+  const sizes = dci ? [4320] : [720, 1080, 1440, 2160, 4320];
+  $('res').replaceChildren(
+    ...sizes.map((n) => {
+      const [w, h] = Model.size(ratio, n);
+      const label = dci ? '8K DCI' : n === 4320 ? '8K' : n === 2160 ? '4K' : n + 'p';
+      return new Option(
+        w + ' × ' + h + '　' + label + ([1920, 3840].includes(w) && ratio === '16:9' ? ' · 推荐' : ''),
+        n
+      );
+    })
+  );
+  $('res').value = String(sizes.includes(+old) ? old : dci ? 4320 : 1080);
   const c = $('mini');
-  [c.width, c.height] = Model.size(p.ratio, 420);
+  [c.width, c.height] = Model.size(ratio, 420);
   Stage.draw(c, p, t);
   summary();
+}
+action('export', async () => {
+  pause();
+  if (FontLibrary.missing(p).length) {
+    const absent = await FontLibrary.restore(p);
+    sync();
+    paint(true);
+    if (absent.length && !confirm('仍有字体缺失：' + absent.join('、') + '。继续用备用字体导出吗？')) return;
+  }
+  $('exportRatio').value = 'project';
+  $('exportRatio').options[0].textContent = '跟随工程 · ' + p.ratio;
+  resolutions();
   $('exportDlg').showModal();
 });
-$('fps').onchange = $('res').onchange = summary;
+$('exportRatio').onchange = resolutions;
+for (const id of ['fps', 'res', 'quality', 'format']) $(id).onchange = summary;
 function percent(n, s) {
   $('progressTitle').textContent = s;
   $('progress').value = n;
@@ -1515,12 +1649,16 @@ action('render', async () => {
   $('render').disabled = true;
   const c = el('canvas');
   try {
+    const [width, height] = exportSize();
     const ok = await desktop.begin({
+      width,
+      height,
       format,
       fps,
       quality,
       title: p.title,
       duration: p.duration,
+      volume: p.muted ? 0 : p.volume,
       audio: bytes,
     });
     if (!ok) return;
@@ -1528,7 +1666,7 @@ action('render', async () => {
     $('cancel').disabled = false;
     $('progressDlg').showModal();
     percent(0, '正在绘制画面');
-    [c.width, c.height] = Model.size(p.ratio, +$('res').value);
+    [c.width, c.height] = [width, height];
     await Stage.prepare(p);
     const frames = Model.changes(p, fps);
     for (const [i, start] of frames.entries()) {

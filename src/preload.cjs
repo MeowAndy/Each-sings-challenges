@@ -4,6 +4,12 @@ const api = {};
 for (const name of [
   'info',
   'updates',
+  'gezi',
+  'fontRead',
+  'fontCatalog',
+  'fontFolder',
+  'fontLicense',
+  'fontImport',
   'checkUpdates',
   'downloadUpdate',
   'cancelUpdate',
@@ -23,5 +29,10 @@ for (const name of [
   api[name] = (...args) => ipcRenderer.invoke(name, ...args);
 }
 api.progress = (fn) => ipcRenderer.on('progress', (_e, value) => fn(value));
+api.fontProgress = (fn) => {
+  const listener = (_e, value) => fn(value);
+  ipcRenderer.on('fontProgress', listener);
+  return () => ipcRenderer.removeListener('fontProgress', listener);
+};
 api.updateProgress = (fn) => ipcRenderer.on('updateProgress', (_e, value) => fn(value));
 contextBridge.exposeInMainWorld('desktop', api);

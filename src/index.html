@@ -9,13 +9,17 @@
     <title>各唱各挑战</title>
     <link rel="stylesheet" href="styles.css" />
     <script defer src="model.js"></script>
+    <script defer src="export-profiles.js"></script>
     <script defer src="stage.js"></script>
     <script defer src="audio.js"></script>
     <link rel="stylesheet" href="shortcuts.css" />
     <script defer src="fonts.js"></script>
+    <script defer src="font-gallery.js"></script>
     <script defer src="shortcuts.js"></script>
     <script defer src="intervals.js"></script>
     <script defer src="group.js"></script>
+    <link rel="stylesheet" href="lyric-effects.css" />
+    <script defer src="lyric-effects.js"></script>
     <script defer src="editor.js"></script>
   </head>
   <body>
@@ -50,6 +54,25 @@
             <ellipse cx="17" cy="15" rx="3" ry="2.6" />
           </svg>
           <div><strong id="song"></strong><small id="songTime"></small></div>
+        </div>
+        <div id="volumeRow">
+          <button id="mute" title="静音" aria-label="静音" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z" />
+              <path id="soundWave" d="M16 8q4 4 0 8M19 5q7 7 0 14" />
+            </svg>
+          </button>
+          <label for="volume">音量</label>
+          <input
+            id="volume"
+            type="range"
+            min="0"
+            max="200"
+            step="1"
+            value="100"
+            title="预听与导出音量，双击恢复 100%"
+          />
+          <button id="volumeReset" title="恢复原音量 100%">100%</button>
         </div>
         <div class="divider"></div>
         <div class="row">
@@ -150,6 +173,23 @@
             <button class="link" id="importLrc">导入 LRC</button>
           </div>
           <textarea id="words" rows="2" maxlength="500" placeholder="在金色歌词轨拖出一个区间"></textarea>
+          <div class="pair" id="lyricTools">
+            <button id="lyricEffects">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 6h6m4 0h8M3 17h10m4 0h4" />
+                <circle cx="11" cy="6" r="2" />
+                <circle cx="15" cy="17" r="2" /></svg
+              >文字效果
+            </button>
+            <button id="lyricArt">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m2 20 7-16 7 16M5 14h8m5-12c0 4-1 5-4 5 3 0 4 1 4 5 0-4 1-5 4-5-3 0-4-1-4-5Z" /></svg
+              >艺术字
+            </button>
+          </div>
+          <div class="row" id="lyricScope" hidden>
+            <small>本句有独立效果</small><button class="link" id="inheritLyric">恢复跟随全曲</button>
+          </div>
           <div id="textStyles"></div>
           <details>
             <summary>歌词位置、描边与透明度</summary>
@@ -248,13 +288,144 @@
         </div>
       </div>
     </dialog>
-    <dialog id="fontDlg">
-      <div class="row">
-        <h1 id="fontTitle">字体库</h1>
-        <button data-close>关闭</button>
+    <dialog id="fxDialog" aria-label="歌词样式">
+      <div class="row fxHeader">
+        <div class="tabs" id="fxModes">
+          <button id="fxModeEdit">文字效果</button>
+          <button id="fxModeArt">艺术字</button>
+        </div>
+        <button data-close class="link fxClose" aria-label="关闭歌词样式">×</button>
       </div>
-      <p>点击样字应用字体。下列 9 款字体均随软件提供，可按 SIL 开放字体许可证用于商业视频。</p>
-      <div id="fontCards"></div>
+      <div class="fxContent">
+        <section class="fxView">
+          <div class="row">
+            <b id="fxLine"></b><button id="fxCompare" aria-pressed="false">对比原样</button>
+          </div>
+          <div class="fxScreen"><canvas id="fxPreview"></canvas></div>
+          <div class="inline fxPlayback">
+            <button id="fxPlay">播放本句</button>
+            <input id="fxTime" type="range" min="0" max="1000" step="1" aria-label="本句预览进度" />
+            <output id="fxClock"></output>
+          </div>
+        </section>
+        <section id="fxTuning">
+          <div class="tabs" id="fxTabs">
+            <button data-fx="paint">填充与描边</button>
+            <button data-fx="light">光影立体</button>
+            <button data-fx="shape">排版变形</button>
+            <button data-fx="animate">动效</button>
+          </div>
+          <div id="fxFields"></div>
+        </section>
+        <section id="fxGallery" hidden>
+          <div class="row"><b>艺术字样式</b><small>套用后可切到「文字效果」微调</small></div>
+          <div id="fxCards"></div>
+        </section>
+      </div>
+      <div class="row fxFooter">
+        <button class="link" id="fxReset">重置效果</button>
+        <div class="grow"></div>
+        <label class="inline" id="fxOverride" hidden><input type="checkbox" id="fxAll" /><span></span></label>
+        <select id="fxScope" aria-label="效果应用范围">
+          <option value="global">全曲默认</option>
+          <option value="cue">仅选中这句</option>
+        </select>
+        <button data-close>取消</button>
+        <button id="fxApply" class="primary">应用效果</button>
+      </div>
+    </dialog>
+    <dialog id="fontDlg" aria-labelledby="fontTitle">
+      <div class="row fontHeader">
+        <h1 id="fontTitle">字体库</h1>
+        <small id="fontConnection" role="status"></small>
+        <div class="grow"></div>
+        <button id="fontRefresh" title="从 GitHub 刷新字体目录">
+          <svg viewBox="0 0 24 24"><path d="M21 10a9 9 0 1 0-2 8M21 4v6h-6" /></svg>刷新
+        </button>
+        <button id="fontImport" title="选择一个或多个本地 TTF 文件">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-7 5-5 5 5M4 15v5h16v-5" /></svg>导入 TTF
+        </button>
+        <button class="fontClose" data-close title="关闭 (Esc)" aria-label="关闭字体库">
+          <svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></svg>
+        </button>
+      </div>
+      <div class="row fontTools">
+        <div id="fontTabs" role="group" aria-label="字体来源">
+          <button data-scope="all">全部<span></span></button>
+          <button data-scope="ready">本机可用<span></span></button>
+          <button data-scope="cloud">在线字体<span></span></button>
+          <button data-scope="local">已导入<span></span></button>
+        </div>
+        <label class="fontSearchBox">
+          <svg viewBox="0 0 24 24">
+            <circle cx="10" cy="10" r="6.8" />
+            <path d="m15 15 6 6" />
+          </svg>
+          <input
+            type="search"
+            id="fontSearch"
+            placeholder="搜索字体、风格或作者"
+            aria-label="搜索字体、风格或作者"
+            autofocus
+          />
+        </label>
+        <select id="fontCategory" aria-label="按字体风格筛选"></select>
+      </div>
+      <div id="fontResults" aria-label="字体样张">
+        <div id="fontCards"></div>
+        <div id="fontCloudCards"></div>
+        <div id="fontEmpty" hidden>
+          <b></b>
+          <button id="fontReset" class="link">查看全部字体</button>
+        </div>
+      </div>
+      <div class="row fontFooter">
+        <div>
+          <small id="fontStatus" role="status"></small>
+          <progress id="fontProgress" aria-label="下载字体" max="100" hidden></progress>
+        </div>
+        <div class="grow"></div>
+        <button id="geziOpen" class="link">夸克 / GeZi</button>
+        <button id="fontFolder" class="link">
+          <svg viewBox="0 0 24 24"><path d="M3 19V5h7l2 3h9v11z" /></svg>打开字体目录
+        </button>
+      </div>
+    </dialog>
+    <dialog id="geziDlg" aria-labelledby="geziTitle">
+      <div class="row">
+        <h1 id="geziTitle">从夸克网盘获取字体</h1>
+        <button data-close>返回字体库</button>
+      </div>
+      <h2>1　查找字体</h2>
+      <div class="row geziSites">
+        <button data-site="100font">100font ↗</button>
+        <button data-site="zfont">找字体网 ZFONT ↗</button>
+        <button data-site="ifonts">iFonts ↗</button>
+      </div>
+      <small>先核对字体作者的使用许可。发布视频和转发字体文件可能需要不同的授权。</small>
+      <div class="row">
+        <h2>2　把夸克链接交给 GeZi</h2>
+        <button class="link" data-site="gezi">下载 GeZi ↗</button>
+      </div>
+      <input
+        id="geziLink"
+        type="url"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="https://pan.quark.cn/s/…"
+        aria-label="夸克分享链接"
+        autofocus
+      />
+      <div class="row geziActions">
+        <button id="geziCopy">仅复制链接</button>
+        <button id="geziLaunch" class="primary">复制并打开 GeZi</button>
+      </div>
+      <small id="geziFeedback" role="status"></small>
+      <h2>3　导入下载好的字体</h2>
+      <div class="row">
+        <small>压缩包请先解压。导入的字体只保存在本机。</small>
+        <button id="geziImport">导入 TTF</button>
+      </div>
     </dialog>
     <dialog id="rosterDlg">
       <div class="row">
@@ -288,6 +459,16 @@
               <option value="webm">WebM · VP9 + Opus</option>
             </select></label
           >
+          <label
+            >导出画幅<select id="exportRatio">
+              <option value="project">跟随工程</option>
+              <option value="16:9">16:9　横屏 · 推荐</option>
+              <option value="256:135">8K DCI　8192 × 4320</option>
+              <option value="9:16">9:16　竖屏</option>
+              <option value="4:3">4:3　经典</option>
+              <option value="1:1">1:1　方形</option>
+            </select></label
+          >
           <label>分辨率<select id="res"></select></label>
           <div class="pair">
             <label
@@ -308,7 +489,11 @@
               </select></label
             >
           </div>
-          <small>推荐 MP4、1080p、30 帧 / 秒。<br />在预览区切换横屏、竖屏或方形画幅。</small>
+          <div id="rateDetails">
+            <b id="bitrate"></b>
+            <small>推荐横屏 1920 × 1080 或 3840 × 2160。</small>
+            <small id="rateTips"></small>
+          </div>
         </div>
       </div>
       <div class="row">
@@ -353,10 +538,20 @@
         在歌手轨拖出亮起区间，拖两端调时间，拖中间平移。也可在播放时按两次标记键。和声小头像跟随主唱，画出紫色区间后独立亮起，清空和声轨恢复跟随。可在“画面”中调整过渡时间。点音频下的金色歌词区间改字，或导入
         LRC。
       </p>
+      <h2>歌词效果和艺术字</h2>
+      <p>
+        在金色轨道选一句，打开“文字效果”微调，或从“艺术字”里挑选样式。播放本句可预览动效。选择“全曲默认”或“仅选中这句”再应用。独立样式的歌词带
+        ✦ 标记，可恢复跟随全曲。字体、字号和位置在全曲共享。
+      </p>
       <h2>多人同步</h2>
       <p>
         勾选姓名前的小方框，或点“多人编辑”查找歌手。在任一勾选轨的空白处左键拖一次，所有勾选的人一起亮起。右键单击色块或歌词选整段，右键横拖选一部分，跨行拖动可框选多人。点“同步亮起”或“熄灭选段”修改这段时间，按
         Esc 退出。批量操作可一步撤销。
+      </p>
+      <h2>音量与输出</h2>
+      <p>
+        左侧音量同时控制预听和成片。点百分比恢复原声，超过 100% 可能失真。导出选择 16:9 横屏可使用推荐的 1920
+        × 1080 或 3840 × 2160。长视频使用高帧率、8K 或卡拉 OK 扫色时，请为临时画面预留充足空间。
       </p>
       <h2>保存与复用</h2>
       <p>

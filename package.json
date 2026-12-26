@@ -1,6 +1,6 @@
 {
   "name": "each-sings-challenges",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "各唱各挑战 · 多人合唱视频编辑器",
   "author": "MeowAndy",
@@ -21,8 +21,12 @@
     "icon": "electron build/make-icon.cjs",
     "check:roster": "node tests/roster.cjs",
     "check:group": "node tests/group.cjs",
+    "check:volume": "node tests/volume.cjs",
+    "check:fonts": "node tests/fonts.cjs",
+    "check:hires": "node tests/hires.cjs",
     "check:fade": "node tests/fade.cjs",
-    "check:editing": "node tests/editing.cjs"
+    "check:editing": "node tests/editing.cjs",
+    "check:lyrics": "node tests/lyrics.cjs"
   },
   "devDependencies": {
     "7zip-bin": "5.2.0",

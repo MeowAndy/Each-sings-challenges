@@ -203,6 +203,8 @@ const Model = (() => {
     const p = {
       title: demo ? '山湖合唱 · 示例' : '未命名工程',
       audioName: '',
+      volume: 100,
+      muted: false,
       duration: 120,
       ratio: '4:3',
       background: art.background,
@@ -274,6 +276,92 @@ const Model = (() => {
     }
     return p;
   }
+  // Omit fx on legacy projects so their original text rendering remains unchanged.
+  const lyricDefaults = Object.freeze({
+    fill: 'solid',
+    endColor: '#ef9269',
+    angle: 90,
+    outline: 0,
+    outlineColor: '#fff7e2',
+    shadow: 'drop',
+    shadowColor: '#081219',
+    shadowOpacity: 85,
+    blur: 10,
+    shadowX: 0,
+    shadowY: 3,
+    depth: 0,
+    depthColor: '#734138',
+    rotate: 0,
+    flipX: false,
+    flipY: false,
+    skew: 0,
+    tracking: 0,
+    leading: 122,
+    weight: 600,
+    motion: 'none',
+    motionMs: 400,
+    highlightColor: '#ffcf55',
+  });
+  const effectRanges = {
+    angle: [0, 360],
+    outline: [0, 16],
+    shadowOpacity: [0, 100],
+    blur: [0, 50],
+    shadowX: [-40, 40],
+    shadowY: [-40, 40],
+    depth: [0, 24],
+    rotate: [-180, 180],
+    skew: [-35, 35],
+    tracking: [0, 50],
+    leading: [90, 200],
+    motionMs: [100, 2000],
+  };
+  const effectOptions = {
+    fill: ['solid', 'linear', 'radial', 'hollow'],
+    shadow: ['off', 'drop', 'glow'],
+    motion: ['none', 'fade', 'rise', 'flip', 'zoom', 'wipe', 'karaoke'],
+    weight: [400, 600, 800],
+  };
+  function lyricEffects(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('歌词效果格式无效。');
+    const fx = { ...lyricDefaults };
+    for (const key of Object.keys(fx)) {
+      const v = data[key];
+      if (v === undefined) continue;
+      const range = effectRanges[key];
+      const ok = range
+        ? Number.isFinite(v) && v >= range[0] && v <= range[1]
+        : effectOptions[key]
+          ? effectOptions[key].includes(v)
+          : key.endsWith('Color')
+            ? typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
+            : typeof v === 'boolean';
+      if (!ok) throw Error('歌词效果参数无效。');
+      fx[key] = v;
+    }
+    return fx;
+  }
+  function copyStyle(style) {
+    const result = { ...style };
+    if (style.fx) result.fx = { ...style.fx };
+    return result;
+  }
+  function copyClip(c) {
+    return c.style ? { ...c, style: copyStyle(c.style) } : { ...c };
+  }
+  function motionSpan(clip, fx) {
+    if (!clip.text || !fx?.motion || fx.motion === 'none') return 0;
+    if (fx.motion === 'karaoke') return clip.b - clip.a;
+    // Very brief cues must remain legible even at 24 FPS.
+    if (clip.b - clip.a < 0.1) return 0;
+    return Math.min((clip.b - clip.a) / 2, fx.motionMs / 1000);
+  }
+  function lyricProgress(clip, fx, time) {
+    const span = motionSpan(clip, fx);
+    if (!span) return 1;
+    const x = clamp((time - clip.a) / span, 0, 1);
+    return fx.motion === 'karaoke' ? x : 1 - (1 - x) ** 3;
+  }
   function copy(p) {
     return {
       ...p,
@@ -281,9 +369,9 @@ const Model = (() => {
         ...v,
         harmony: v.harmony ? { ...v.harmony, clips: v.harmony.clips.map((c) => ({ ...c })) } : null,
       })),
-      lyric: { ...p.lyric },
+      lyric: copyStyle(p.lyric),
       band: { ...p.band },
-      rows: p.rows.map((r) => r.map((v) => ({ ...v }))),
+      rows: p.rows.map((r) => r.map(copyClip)),
     };
   }
   // Keep references to the built-in illustrations stable across releases.
@@ -316,11 +404,13 @@ const Model = (() => {
       for (const k of Object.keys(dest)) {
         let v = src[k];
         if (typeof dest[k] === 'object') continue;
-        if (v === undefined && ['nameSide', 'width', 'height', 'fadeMs'].includes(k)) continue;
+        if (v === undefined && ['nameSide', 'width', 'height', 'fadeMs', 'volume', 'muted'].includes(k))
+          continue;
         check(typeof v === typeof dest[k]);
         if (typeof v === 'number') {
           check(Number.isFinite(v));
           if (k === 'duration') check(v >= 0.1 && v <= 86400);
+          else if (k === 'volume') check(Number.isInteger(v) && v >= 0 && v <= 200);
           else if (k === 'fadeMs') check(v >= 0 && v <= 800);
           else if (['size', 'nameSize', 'w', 'h', 'width', 'height'].includes(k)) check(v > 0 && v <= 100);
           else if (['zoom', 'bgZoom'].includes(k)) check(v >= 100 && v <= 300);
@@ -336,7 +426,7 @@ const Model = (() => {
                 (k === 'art' && art.avatars.includes(v)) ||
                 /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v))
           );
-        } else {
+        } else if (typeof v === 'string') {
           check(v.length <= 300);
           if (k.toLowerCase().includes('color')) check(/^#[a-f0-9]{6}$/i.test(v));
         }
@@ -348,17 +438,22 @@ const Model = (() => {
     check(ratios.includes(p.ratio));
     resize(p, n);
     take(input.lyric, p.lyric);
+    if (input.lyric.fx !== undefined) p.lyric.fx = lyricEffects(input.lyric.fx);
     check(['left', 'center', 'right'].includes(p.lyric.align));
     take(input.band, p.band);
     function clips(list, lyrics = false) {
       check(Array.isArray(list) && list.length < 20000);
       let end = 0;
-      return list.map(({ a, b, text }) => {
+      return list.map(({ a, b, text, style }) => {
         check(Number.isFinite(a) && a >= end && Number.isFinite(b) && b > a && b <= 86400);
         end = b;
         if (!lyrics) return { a, b };
         check(typeof text === 'string' && text.length <= 500);
-        return { a, b, text };
+        if (style === undefined) return { a, b, text };
+        const appearance = { color: '', stroke: 0, strokeColor: '', opacity: 100 };
+        take(style, appearance);
+        check(appearance.stroke <= 2);
+        return { a, b, text, style: { ...appearance, fx: lyricEffects(style.fx) } };
       });
     }
     p.people.forEach((u, i) => {
@@ -393,6 +488,8 @@ const Model = (() => {
     return x * x * (3 - 2 * x);
   }
   function transitioning(p, time) {
+    const cue = p.rows[p.people.length].find((c) => c.a <= time && time < c.b);
+    if (cue && time < cue.a + motionSpan(cue, cue.style?.fx || p.lyric.fx)) return true;
     if (!p.fadeMs || !p.fog) return false;
     const moving = (clips) => {
       const i = clips.findIndex((c) => c.a <= time && time < c.b);
@@ -405,16 +502,15 @@ const Model = (() => {
   function changes(p, fps) {
     const points = new Set([0]);
     const limit = Math.ceil(p.duration * fps - 1e-8);
-    const rate = Math.min(fps, 24);
     function add(time) {
       const frame = Math.ceil(time * fps - 1e-8);
       if (frame >= 0 && frame < limit) points.add(frame);
     }
-    // A shared absolute sample grid avoids multiplying the sampling rate
-    // when several performers are fading at slightly different times.
+    // Animate every output frame during a fade. The shared set deduplicates
+    // simultaneous performers and leaves static spans as a single hold.
     function ramp(a, b) {
-      const end = Math.min(b, p.duration) * rate;
-      for (let j = Math.floor(a * rate) + 1; j < end; j++) add(j / rate);
+      const end = Math.min(limit, Math.ceil(b * fps - 1e-8));
+      for (let j = Math.floor(a * fps) + 1; j < end; j++) points.add(j);
     }
     function visit(row, animate) {
       row.forEach(({ a, b }, i) => {
@@ -437,7 +533,16 @@ const Model = (() => {
       visit(p.rows[i], true);
       if (u.harmony) visit(u.harmony.clips, true);
     });
-    visit(p.rows[p.people.length], false);
+    const lyrics = p.rows[p.people.length];
+    visit(lyrics, false);
+    for (const cue of lyrics) {
+      if (cue.a >= p.duration) break;
+      const span = motionSpan(cue, cue.style?.fx || p.lyric.fx);
+      if (span) {
+        ramp(cue.a, cue.a + span);
+        add(cue.a + span);
+      }
+    }
     return [...points].sort((a, b) => a - b);
   }
   function parseLrc(src, duration) {
@@ -458,6 +563,10 @@ const Model = (() => {
   }
   return {
     MAX_PEOPLE,
+    lyricDefaults,
+    lyricEffects,
+    lyricProgress,
+    copyClip,
     create,
     copy,
     portable,

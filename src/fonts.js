@@ -1,5 +1,4 @@
-// Only bundled family identifiers map to URLs. Names from project files
-// or system fonts are never interpreted as paths or remote resources.
+// Only fixed family identifiers are sent to the main process. Project data never supplies URLs.
 (() => {
   'use strict';
 
@@ -17,25 +16,97 @@
   const list = Object.freeze(sources.map(([name, style, family]) => Object.freeze({ name, style, family })));
   const files = new Map(sources.map(([, , family, file]) => [family, file]));
   const loaded = new Map();
+  const available = new Set();
 
-  async function load(family) {
-    if (!files.has(family)) return;
+  const remote = /^(?:ESCCloud|ESCLocal)[a-f0-9]{20}$/;
+  const info = new Map();
+  async function catalog(refresh) {
+    const result = await desktop.fontCatalog(refresh);
+    for (const f of result.fonts) info.set(f.family, f);
+    return result;
+  }
+  async function importFiles() {
+    const added = await desktop.fontImport();
+    for (const f of added) info.set(f.family, f);
+    return added;
+  }
+  function load(family, network = true) {
     if (loaded.has(family)) return loaded.get(family);
-    const url = new URL('fonts/' + files.get(family), document.baseURI);
-    const options = family === 'ESCNotoSansSC' ? { weight: '100 900' } : {};
-    const face = new FontFace(family, 'url("' + url.href + '") format("truetype")', options);
-    const ready = face
-      .load()
-      .then((font) => {
-        document.fonts.add(font);
-        return font;
-      })
-      .catch((error) => {
-        loaded.delete(family);
-        throw error;
-      });
+    if (!files.has(family) && !remote.test(family)) return Promise.resolve();
+    const ready = (async () => {
+      let face;
+      if (files.has(family)) {
+        const url = new URL('fonts/' + files.get(family), document.baseURI);
+        face = new FontFace(
+          family,
+          'url("' + url.href + '") format("truetype")',
+          family === 'ESCNotoSansSC' ? { weight: '100 900' } : {}
+        );
+      } else {
+        const bytes = await desktop.fontRead(family, network);
+        face = new FontFace(family, bytes);
+      }
+      await face.load();
+      document.fonts.add(face);
+      available.add(family);
+      Stage.resetMetrics();
+      if (remote.test(family)) {
+        for (const control of ['textStyles-font', 'nameStyles-nameFont']) {
+          const sel = document.getElementById(control);
+          if (sel && ![...sel.options].some((o) => o.value === family))
+            sel.add(new Option(info.get(family)?.name || family, family));
+        }
+      }
+      return face;
+    })().catch((e) => {
+      loaded.delete(family);
+      throw e;
+    });
     loaded.set(family, ready);
     return ready;
+  }
+  function missing(project) {
+    return [...new Set([project.lyric.font, ...project.people.map((p) => p.nameFont)])].filter(
+      (f) => remote.test(f) && !available.has(f)
+    );
+  }
+  async function restore(project) {
+    await Promise.allSettled(
+      missing(project)
+        .map((id) => loaded.get(id))
+        .filter(Boolean)
+    );
+    const need = missing(project);
+    if (!need.length) return [];
+    await catalog(false);
+    if (need.some((id) => id.startsWith('ESCCloud') && !info.has(id))) await catalog(true);
+    const ask = [];
+    for (const id of need) {
+      const item = info.get(id);
+      if (item?.cached) {
+        try {
+          await load(id, false);
+          continue;
+        } catch {}
+      }
+      if (item && !item.local) ask.push(item);
+    }
+    const mb = (ask.reduce((n, f) => n + f.size, 0) / 1048576).toFixed(1);
+    if (
+      ask.length &&
+      confirm(
+        '此工程用到 ' +
+          ask.length +
+          ' 款未缓存的在线字体（约 ' +
+          mb +
+          ' MB）。现在下载吗？取消后暂用备用字体。'
+      )
+    ) {
+      for (const f of ask) await load(f.family).catch(() => {});
+    }
+    return missing(project).map(
+      (id) => info.get(id)?.name || (id.startsWith('ESCLocal') ? '本地字体' : '在线字体') + ' ' + id.slice(-6)
+    );
   }
 
   // Loading the catalogue is optional. Limit background decoding to two
@@ -49,5 +120,14 @@
     return fonts;
   }
 
-  window.FontLibrary = Object.freeze({ list, load, loadAll });
+  window.FontLibrary = Object.freeze({
+    list,
+    load,
+    loadAll,
+    catalog,
+    restore,
+    missing,
+    importFiles,
+    onProgress: (fn) => desktop.fontProgress(fn),
+  });
 })();

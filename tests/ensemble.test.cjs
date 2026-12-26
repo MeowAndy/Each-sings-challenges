@@ -267,7 +267,14 @@ test('parallel fades reuse the same samples and never schedule frames after the 
     Model.addHarmony(p, i).clips = p.rows[0].map((v) => ({ ...v }));
   }
   assert.deepEqual(Model.changes(p, 60), one);
-  assert.ok(one.length < 70);
+  // Three 0.8-second ramps, one frame at the end of each, and the opening frame.
+  assert.equal(one.length, 3 * (48 + 1) + 1);
+  const fast = Model.changes(p, 120);
+  assert.equal(fast.length, 3 * (96 + 1) + 1);
+  assert.deepEqual(
+    fast.slice(1, 98),
+    Array.from({ length: 97 }, (_, i) => 120 + i)
+  );
   assert.ok(one.at(-1) < p.duration * 60);
   assert.ok(one.includes(18 * 60));
   assert.ok(one.includes(40 * 60));

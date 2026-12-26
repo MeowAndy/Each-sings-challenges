@@ -121,6 +121,27 @@ for (const [format, fps, quality] of [
   });
 }
 
+for (const format of ['mp4', 'webm']) {
+  test(format + ': decoded audio respects percentage gain, mute and trailing silence', async () => {
+    const output = path.join(dir, '音量测试.' + format);
+    async function rms(volume) {
+      await encode(settings({ format, output, audio: tone, duration: 0.6, volume }));
+      const pcm = samples(output);
+      assert.ok(Math.abs(pcm.length / 48000 - 0.6) < 0.025);
+      assert.ok(pcm.subarray(22000).every((n) => Math.abs(n) < 10));
+      const active = pcm.subarray(4800, 9600);
+      return Math.sqrt(active.reduce((sum, sample) => sum + sample * sample, 0) / active.length);
+    }
+    const baseline = await rms();
+    assert.ok(baseline > 500);
+    assert.ok((await rms(0)) < 1);
+    for (const volume of [50, 150, 200]) {
+      const ratio = (await rms(volume)) / baseline;
+      assert.ok(Math.abs(ratio - volume / 100) < 0.04, volume + '% decoded at ' + ratio);
+    }
+  });
+}
+
 test('single screenshot holds until the end with a silent audio track', async () => {
   const options = settings({ fps: 60, duration: 12.25 });
   await encode(options);
@@ -147,6 +168,7 @@ test('invalid inputs, encoder failure and cancellation preserve previous output'
     assert.deepEqual(fs.readdirSync(dir), existing);
   };
   await failed({ frames: [{ file: '../unknown.png', start: 0 }] }, /快照/);
+  for (const volume of [-1, 201, 1.5, null, Infinity, '50']) await failed({ volume }, /音量/);
   await failed({ ffmpeg: path.join(dir, 'missing.exe') }, /启动/);
   await failed({ frames: [{ file: 'unknown.png', start: 0 }] }, /编码失败/);
   await failed({ signal: AbortSignal.abort() }, { name: 'AbortError' });

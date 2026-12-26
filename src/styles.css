@@ -292,6 +292,32 @@ aside > * {
 #songBox > div {
   min-width: 0;
 }
+#volumeRow {
+  display: grid;
+  grid-template-columns: 26px auto minmax(45px, 1fr) 43px;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+}
+#volumeRow button {
+  min-height: 26px;
+  padding: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mint);
+}
+#volumeRow label {
+  font-size: 12px;
+}
+#volumeRow #volume {
+  margin: 0;
+}
+#volumeRow #mute[aria-pressed='true'] {
+  color: var(--gold);
+}
+#volumeRow #volumeReset.boost {
+  color: var(--gold);
+}
 #song,
 #chooseName {
   display: block;
@@ -766,7 +792,21 @@ dialog p {
   margin: 8px 0 16px;
 }
 #exportDlg {
-  width: 728px;
+  width: min(820px, 94vw);
+  max-height: 93vh;
+  overflow: auto;
+}
+#rateDetails {
+  font-size: 12px;
+  line-height: 1.6;
+}
+#bitrate {
+  color: var(--mint);
+  font-weight: 500;
+}
+#videoInfo {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .exportGrid {
   display: grid;
@@ -784,7 +824,7 @@ dialog p {
 }
 .options {
   display: grid;
-  gap: 15px;
+  gap: 10px;
 }
 #progress {
   width: 100%;
@@ -1087,44 +1127,309 @@ dialog p {
   min-width: 0;
 }
 #fontDlg {
-  width: min(780px, 90vw);
-}
-#fontCards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 16px;
-}
-#fontCards button {
-  flex-direction: column;
-  align-items: stretch;
-  min-height: 89px;
-  text-align: left;
-  padding: 13px;
+  width: min(952px, 94vw);
+  height: min(718px, 91vh);
+  padding: 0;
   overflow: hidden;
 }
-#fontCards .active {
-  border-color: var(--mint);
-  background: #203c36;
+#fontDlg[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
-#fontCards span {
+.fontHeader,
+.fontTools,
+.fontFooter {
+  padding-inline: 22px;
+}
+.fontHeader {
+  padding-block: 17px 10px;
+}
+.fontHeader h1 {
+  white-space: nowrap;
+}
+.fontHeader svg,
+.fontFooter svg,
+.fontSearchBox svg,
+.fontUse svg {
+  width: 16px;
+  height: 16px;
+}
+.fontClose {
+  padding-inline: 7px;
+  margin-left: 2px;
+  background: transparent;
+  border-color: transparent;
+}
+#fontConnection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+}
+#fontConnection::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--dim);
+  border-radius: 50%;
+}
+#fontConnection[data-state='online']::before {
+  background: var(--mint);
+}
+#fontConnection[data-state='offline']::before {
+  background: var(--gold);
+}
+.fontTools {
+  border-bottom: 1px solid var(--line);
+}
+#fontTabs {
+  display: flex;
+  align-self: stretch;
+  margin-right: auto;
+  gap: 22px;
+}
+#fontTabs button {
+  padding: 0 1px;
+  color: #b6c5c2;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  gap: 6px;
+  min-height: 50px;
+}
+#fontTabs button:hover {
+  color: var(--fg);
+}
+#fontTabs button[aria-pressed='true'] {
+  color: var(--mint);
+  box-shadow: inset 0 -2px currentColor;
+}
+#fontTabs span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.fontSearchBox {
+  position: relative;
+  width: min(232px, 24vw);
+}
+.fontSearchBox svg {
+  position: absolute;
+  left: 9px;
+  top: 8px;
+  color: var(--dim);
+  pointer-events: none;
+}
+#fontSearch {
+  padding-left: 32px;
+}
+#fontCategory {
+  width: 124px;
+  text-overflow: ellipsis;
+}
+#fontResults {
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 17px 16px 17px 22px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  background: #141a1b;
+}
+#fontCards,
+#fontCloudCards {
+  display: contents;
+}
+#fontEmpty {
+  grid-column: 1 / -1;
+  padding-block: min(12vh, 105px);
+  text-align: center;
+}
+#fontEmpty b {
+  display: block;
+  margin-bottom: 9px;
+  font-weight: 500;
+}
+.fontTile {
+  position: relative;
+  min-width: 0;
+}
+.fontPick {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 19px 44px 18px;
+  align-items: center;
+  justify-items: stretch;
+  padding: 12px 14px;
+  gap: 7px;
+  background: #202829;
+  border-color: #334041;
+  border-radius: 8px;
+  text-align: left;
+}
+.fontPick:hover:enabled {
+  background: #263332;
+  border-color: #5f8478;
+}
+.fontPick.active,
+.fontPick[aria-busy='true'] {
+  background: #1c3932;
+  border-color: var(--mint);
+}
+.fontPick[aria-busy='true'] {
+  cursor: progress;
+}
+.fontPick .fontInfo,
+.fontPick .fontDetails,
+.fontUse {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.fontInfo b,
+.fontInfo em,
+.fontSample,
+.fontDetails > span:first-child {
   display: block;
   text-overflow: ellipsis;
   overflow: hidden;
-  font-size: 25px;
 }
-#fontCards small {
-  display: flex;
-  justify-content: space-between;
-  gap: 4px;
+.fontInfo b {
+  font-size: 13px;
+  font-weight: 550;
 }
-#fontCards b {
-  color: var(--fg);
-  font-weight: 500;
-}
-#fontCards em {
+.fontInfo em,
+.fontDetails,
+.fontLicense {
+  font-size: 12px;
+  color: var(--dim);
   font-style: normal;
+}
+.fontInfo em {
+  max-width: 40%;
+  flex-shrink: 0;
+}
+.fontSample {
+  line-height: 44px;
+  font-size: 26px;
+}
+img.fontSample {
+  width: 100%;
+  height: 44px;
+  object-fit: contain;
+  object-position: left center;
+}
+.fontUse {
   color: var(--mint);
+}
+.fontLicense {
+  position: absolute;
+  bottom: 10px;
+  left: 11px;
+  padding: 2px 4px;
+  text-decoration: none;
+}
+.fontLicense:hover,
+.fontLicense:focus-visible,
+.fontLicense:focus {
+  text-decoration: underline;
+  color: var(--fg);
+}
+.fontTile:has(.fontLicense) .fontDetails {
+  padding-left: 44px;
+}
+.fontTile:has(.fontLicense) .fontDetails > span:first-child {
+  border-left: 1px solid #4c5d5b;
+  padding-left: 10px;
+  line-height: 13px;
+}
+.fontFooter {
+  min-height: 56px;
+  border-top: 1px solid var(--line);
+  gap: 16px;
+  padding-block: 9px;
+}
+.fontFooter .link {
+  padding-inline: 5px;
+  min-height: 29px;
+}
+#geziOpen {
+  color: #c5d1d0;
+}
+#fontStatus {
+  overflow-wrap: anywhere;
+}
+#fontStatus[data-error='true'] {
+  color: #ffac9d;
+}
+#fontProgress {
+  display: block;
+  width: min(320px, 40vw);
+  height: 6px;
+  margin-top: 3px;
+  accent-color: var(--mint);
+}
+@media (max-height: 790px) {
+  .fontHeader {
+    padding-block: 12px 5px;
+  }
+  .fontPick {
+    padding-block: 10px;
+    gap: 4px;
+  }
+  .fontLicense {
+    bottom: 8px;
+  }
+  #fontResults {
+    padding-block: 12px;
+    gap: 10px;
+  }
+}
+@media (max-width: 880px) {
+  #fontResults {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #fontTabs {
+    gap: 10px;
+  }
+  .fontTools {
+    flex-wrap: wrap;
+    padding-block: 6px;
+  }
+}
+#geziDlg {
+  width: min(550px, 90vw);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+#geziDlg h2 {
+  margin: 18px 0 10px;
+}
+#geziDlg [data-site='gezi'] {
+  margin-top: 8px;
+}
+.geziSites,
+.geziActions {
+  margin-bottom: 8px;
+}
+.geziSites button {
+  flex: 1;
+}
+.geziActions {
+  margin-top: 10px;
+  justify-content: flex-end;
+}
+#geziFeedback {
+  min-height: 42px;
+  overflow-wrap: anywhere;
+}
+#geziFeedback[data-error='true'] {
+  color: #ffac9d;
 }
 #sceneStyles-fadeMs ~ output {
   font-size: 11px;

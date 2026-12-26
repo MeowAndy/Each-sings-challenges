@@ -1,0 +1,178 @@
+#lyricTools button {
+  min-height: 35px;
+  padding: 4px;
+}
+#lyricTools svg {
+  color: var(--mint);
+}
+#lyricArt svg,
+#lyricScope small {
+  color: var(--gold);
+}
+#lyricScope .link {
+  font-size: 12px;
+}
+#fxDialog {
+  width: min(1120px, 94vw);
+  height: min(640px, 91vh);
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+#fxDialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.fxHeader {
+  padding: 10px 22px 0;
+  border-bottom: 1px solid var(--line);
+}
+#fxModes {
+  border: none;
+  gap: 24px;
+}
+#fxModes button {
+  font-size: 16px;
+  padding: 8px 4px 14px;
+}
+.fxHeader .fxClose {
+  font: 24px Arial;
+  width: 32px;
+  height: 32px;
+  color: var(--dim);
+  margin-bottom: 9px;
+}
+.fxContent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 43%;
+  min-height: 0;
+}
+.fxContent section {
+  min-height: 0;
+  min-width: 0;
+}
+.fxView {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 16px 20px;
+  background: #141a1b;
+  gap: 14px;
+}
+#fxLine {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fxScreen {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  background: #0c1011;
+  border-radius: 6px;
+  overflow: hidden;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+#fxPreview {
+  max-width: 100%;
+  max-height: 100%;
+}
+#fxCompare[aria-pressed='true'] {
+  background: var(--gold);
+  color: #201d16;
+}
+.fxPlayback output {
+  font-size: 13px;
+  color: var(--dim);
+}
+#fxTime {
+  flex: 1;
+}
+#fxTuning,
+#fxGallery {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: 12px 14px 12px 22px;
+  gap: 12px;
+}
+#fxTabs {
+  gap: 8px;
+  justify-content: space-between;
+  margin-right: 8px;
+}
+#fxFields,
+#fxCards {
+  overflow: auto;
+  padding: 2px 10px 2px 1px;
+}
+#fxFields .adjust {
+  min-height: 37px;
+  gap: 12px;
+}
+#fxFields .adjust:not(.simple) {
+  grid-template-columns: 78px 1fr 57px;
+}
+#fxFields .adjust input[type='checkbox'],
+#fxOverride input {
+  width: 16px;
+  min-height: 0;
+  height: 16px;
+  accent-color: var(--mint);
+  margin: 0;
+  cursor: pointer;
+}
+#fxFields small {
+  margin: 12px 0;
+}
+#fxGallery .row {
+  padding: 6px 9px 4px 1px;
+}
+#fxCards {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  align-content: start;
+  grid-auto-rows: max-content;
+}
+#fxCards button {
+  display: flex;
+  min-height: 95px;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 5px 8px;
+  border: 1px solid #364445;
+  border-radius: 7px;
+  font-size: 12px;
+  gap: 4px;
+  color: #cbd6d4;
+  background: #111819;
+}
+#fxCards canvas {
+  width: 100%;
+}
+#fxCards button:hover {
+  background: #263235;
+  border-color: #93a4a2;
+}
+#fxCards button[aria-pressed='true'] {
+  border-color: var(--mint);
+  color: var(--mint);
+  background: #19372f;
+}
+.fxFooter {
+  padding: 15px 21px;
+  border-top: 1px solid var(--line);
+  gap: 12px;
+}
+#fxScope {
+  width: 138px;
+}
+#fxApply {
+  padding-inline: 20px;
+}
+#fxReset {
+  font-size: 13px;
+}
+#fxOverride {
+  gap: 6px;
+  margin-right: 8px;
+}

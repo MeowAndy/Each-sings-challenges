@@ -213,14 +213,17 @@
   const meter = document.createElement('canvas').getContext('2d');
   const segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
   const metrics = new Map();
-  const fontAt = (family, size) =>
-    `600 ${size}px ${family || 'Microsoft YaHei'}, "Microsoft YaHei", sans-serif`;
+  const fontAt = (family, size, weight = 600) =>
+    `${weight} ${size}px ${family || 'Microsoft YaHei'}, "Microsoft YaHei", sans-serif`;
 
-  function textMetrics(value, family, maxEm = Infinity) {
-    const id = JSON.stringify([value, family, maxEm]);
+  function textMetrics(value, family, maxEm = Infinity, { weight = 600, tracking = 0 } = {}) {
+    const id = JSON.stringify([value, family, maxEm, weight, tracking]);
     if (metrics.has(id)) return metrics.get(id);
-    meter.font = fontAt(family, 100);
-    const measure = (text) => meter.measureText(text).width / 100;
+    meter.font = fontAt(family, 100, weight);
+    meter.letterSpacing = tracking + 'px';
+    // Chromium includes a final space after the last glyph. Subtract it here
+    // and compensate the anchor at paint time, without splitting ligatures.
+    const measure = (text) => (text ? Math.max(0, meter.measureText(text).width - tracking) / 100 : 0);
     const lines = [];
     for (const paragraph of value.split(/\r\n?|\n/)) {
       if (measure(paragraph) <= maxEm) {
@@ -248,6 +251,59 @@
     metrics.set(id, result);
     if (metrics.size > 256) metrics.delete(metrics.keys().next().value);
     return result;
+  }
+
+  function lyricLayout(canvas, style, text, box, unit) {
+    const { fx } = style;
+    const leading = (fx?.leading ?? 122) / 100;
+    let fontSize = Math.max(0.01, style.size * unit);
+    const measure = () => textMetrics(text, style.font, box.w / fontSize, fx || {});
+    let tm = measure();
+    const height = () => 1.22 + (tm.lines.length - 1) * leading;
+    // Shrink and reflow a long lyric to fit the chosen region. Leading
+    // controls baseline spacing without shrinking the first or last glyph.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const stack = height() * fontSize;
+      if (stack <= box.h || tm.lines.length === 1) break;
+      fontSize *= Math.pow(box.h / stack, attempt === 2 ? 1 : 0.5);
+      tm = measure();
+    }
+    fontSize = Math.min(fontSize, box.w / (tm.width || 1), box.h / height());
+    const width = Math.min(box.w / fontSize, Math.max(text ? 1 : 2.5, tm.width));
+    // Compute the transformed bounds in em units so the editor hit target,
+    // the thumbnail and the video all use the same geometry.
+    const radians = ((fx?.rotate || 0) * Math.PI) / 180;
+    const shear = -Math.tan(((fx?.skew || 0) * Math.PI) / 180);
+    const mx = fx?.flipX ? -1 : 1,
+      my = fx?.flipY ? -1 : 1;
+    const a = Math.cos(radians) * mx,
+      b = Math.sin(radians) * mx;
+    const c = a * shear - Math.sin(radians) * my,
+      d = b * shear + Math.cos(radians) * my;
+    const border = (fx?.outline || 0) / 100;
+    const depth = (fx?.depth || 0) / 100;
+    const extent = (x, y) =>
+      Math.abs(x) * (width + 2 * border) + Math.abs(y) * (height() + 2 * border) + depth;
+    const ew = extent(a, c),
+      eh = extent(b, d);
+    fontSize = Math.min(fontSize, box.w / ew, box.h / eh);
+    const w = ew * fontSize,
+      h = eh * fontSize;
+    const anchor = style.align === 'left' ? -0.5 : style.align === 'right' ? 0.5 : 0;
+    const x = clamp(box.x + box.w / 2 + (box.w - w) * anchor, w / 2, canvas.width - w / 2);
+    const y = box.y + box.h / 2;
+    return {
+      bounds: rect(x, y, w, h),
+      matrix: [a, b, c, d],
+      lines: tm.lines,
+      unit,
+      fontSize,
+      width: width * fontSize,
+      height: height() * fontSize,
+      tx: (anchor * width + ((0.5 + anchor) * (fx?.tracking || 0)) / 100) * fontSize,
+      depth: depth * fontSize,
+      step: leading * fontSize,
+    };
   }
 
   function composition(canvas, p, time) {
@@ -287,33 +343,22 @@
 
     const b = p.band;
     const band = rect((b.x * W) / 100, (b.y * H) / 100, (b.w * W) / 100, (b.h * H) / 100);
-    const l = p.lyric;
-    const text = String(active(p.rows[p.people.length], time)?.text || '');
-    const maxWidth = W * percent(l.width ?? 92);
-    const maxHeight = H * percent(l.height ?? 25);
-    let fontSize = Math.max(0.01, l.size * unit);
-    let tm = textMetrics(text, l.font, maxWidth / fontSize);
-    // Long lines can use multiple rows. When the stack would obscure the
-    // default names, shrink it and reflow into the space that is available.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const height = tm.lines.length * fontSize * 1.22;
-      if (height <= maxHeight || tm.lines.length === 1) break;
-      fontSize *= Math.pow(maxHeight / height, attempt === 2 ? 1 : 0.5);
-      tm = textMetrics(text, l.font, maxWidth / fontSize);
-    }
-    fontSize = Math.min(fontSize, maxWidth / (tm.width || 1), maxHeight / (1.22 * tm.lines.length));
-    const w = Math.min(maxWidth, Math.max(text ? 1 : 2.5, tm.width) * fontSize);
-    const h = fontSize * 1.22 * tm.lines.length;
-    const anchor = l.align === 'left' ? -0.5 : l.align === 'right' ? 0.5 : 0;
-    const x = (l.x * W) / 100 + (maxWidth - w) * anchor;
-    const lyric = rect(clamp(x, w / 2, W - w / 2), (l.y * H) / 100, w, h);
+    const clip = active(p.rows[p.people.length], time);
+    const style = clip?.style ? { ...p.lyric, ...clip.style } : p.lyric;
+    const area = rect(
+      (style.x * W) / 100,
+      (style.y * H) / 100,
+      W * percent(style.width ?? 92),
+      H * percent(style.height ?? 25)
+    );
+    const lyric = lyricLayout(canvas, style, clip?.text || '', area, unit);
     return {
-      boxes: { avatars, harmonies, names, lyric, band },
+      boxes: { avatars, harmonies, names, lyric: lyric.bounds, band },
       labels,
       unit,
-      lines: tm.lines,
-      fontSize,
-      tx: lyric.x + (0.5 + anchor) * w,
+      lyric,
+      style,
+      clip,
     };
   }
 
@@ -347,8 +392,166 @@
     ctx.drawImage(cache.layer, 0, 0);
   }
 
+  function lyricFill(ctx, { color, fx }, { width, height, fontSize }) {
+    let gradient;
+    if (fx.fill === 'linear') {
+      const angle = ((fx.angle || 0) * Math.PI) / 180;
+      const dx = Math.cos(angle),
+        dy = Math.sin(angle);
+      const r = (Math.abs(dx) * width + Math.abs(dy) * (height - fontSize * 0.32)) / 2;
+      gradient = ctx.createLinearGradient(-dx * r, -dy * r, dx * r, dy * r);
+    } else if (fx.fill === 'radial') {
+      gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(width, height) / 2);
+    } else {
+      return color;
+    }
+    gradient.addColorStop(0, color);
+    gradient.addColorStop(1, fx.endColor);
+    return gradient;
+  }
+
+  // Composite the stacked strokes, extrusion and face as a single transparent
+  // layer. This applies opacity and shadow once, including during karaoke.
+  let lyricLayers = new WeakMap();
+  function lyricLayer(canvas, style, layout, highlight) {
+    const { fx } = style;
+    const { lines, matrix, fontSize, step, tx, unit, bounds, depth } = layout;
+    const key = JSON.stringify([style, lines, fontSize, tx, unit, bounds.w, bounds.h, highlight]);
+    const cached = lyricLayers.get(canvas);
+    if (cached?.key === key) return cached.layer;
+    const layer = cached?.layer || document.createElement('canvas');
+    // Extra space for stroke joins, diacritics and decorative overhangs.
+    const pad = Math.ceil(fontSize * 0.55) + 2;
+    const w = Math.ceil(bounds.w) + 2 * pad,
+      h = Math.ceil(bounds.h) + 2 * pad;
+    if (layer.width !== w) layer.width = w;
+    if (layer.height !== h) layer.height = h;
+    const ctx = layer.getContext('2d');
+    ctx.reset();
+    ctx.font = fontAt(style.font, fontSize, fx.weight);
+    ctx.letterSpacing = (fontSize * (fx.tracking || 0)) / 100 + 'px';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = style.align || 'center';
+    ctx.lineJoin = 'round';
+    const hollow = fx.fill === 'hollow';
+    const stroke = Math.min((style.stroke || 0) * unit, fontSize * 0.32);
+    const inner = stroke || (hollow ? fontSize * 0.05 : 0);
+    const outer = inner + (fontSize * (fx.outline || 0)) / 50;
+    function print(color, thickness = 0) {
+      if (thickness) {
+        ctx.lineWidth = thickness;
+        ctx.strokeStyle = color;
+      } else ctx.fillStyle = color;
+      lines.forEach((line, i) => {
+        const y = (i - (lines.length - 1) / 2) * step;
+        if (thickness) ctx.strokeText(line, tx, y);
+        else ctx.fillText(line, tx, y);
+      });
+    }
+    function transform(offset) {
+      ctx.setTransform(...matrix, (w - depth) / 2 + offset, (h - depth) / 2 + offset);
+    }
+    // Draw in screen space so extrusion stays down-right on mirrored type.
+    const steps = Math.min(64, Math.ceil(depth));
+    for (let i = steps; i > 0; i--) {
+      transform((depth * i) / steps);
+      if (outer) print(fx.depthColor, outer);
+      if (!hollow) print(fx.depthColor);
+    }
+    transform(0);
+    if (outer > inner) print(fx.outlineColor, outer);
+    if (inner) print(stroke ? style.strokeColor : style.color, inner);
+    if (!hollow) print(lyricFill(ctx, style, layout));
+    if (highlight > 0) {
+      // Highlight the face only. Clip in canvas space so flipped text still
+      // progresses from the left of the screen to the right.
+      ctx.resetTransform();
+      ctx.beginPath();
+      ctx.rect(0, 0, highlight === 1 ? w : (w - bounds.w) / 2 + bounds.w * highlight, h);
+      ctx.clip();
+      transform(0);
+      print(fx.highlightColor, hollow ? inner : 0);
+    }
+    lyricLayers.set(canvas, { key, layer });
+    return layer;
+  }
+
+  function paintLyric(ctx, style, layout, progress) {
+    const { bounds, fontSize, lines, tx, step, unit } = layout;
+    const { fx } = style;
+    if (style.opacity === 0 || !lines.some(Boolean)) return;
+    const entering = fx?.motion && fx.motion !== 'none' && fx.motion !== 'karaoke';
+    const t = clamp(progress, 0, 1);
+    if (entering && t === 0) return;
+    ctx.save();
+    ctx.globalAlpha = percent(style.opacity);
+    const x = bounds.x + bounds.w / 2,
+      y = bounds.y + bounds.h / 2;
+    if (!fx) {
+      // Old projects used a direct fill with a shadow on both passes.
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = 'rgba(8,18,25,.85)';
+      ctx.shadowOffsetY = unit * 0.21;
+      ctx.shadowBlur = unit * 0.65;
+      ctx.font = fontAt(style.font, fontSize);
+      ctx.fillStyle = style.color;
+      ctx.textAlign = style.align || 'center';
+      ctx.strokeStyle = style.strokeColor;
+      ctx.lineWidth = Math.min(style.stroke * unit, fontSize * 0.32);
+      lines.forEach((line, i) => {
+        const baseline = y + (i - (lines.length - 1) / 2) * step;
+        if (style.stroke > 0) ctx.strokeText(line, x + tx, baseline);
+        ctx.fillText(line, x + tx, baseline);
+      });
+      ctx.restore();
+      return;
+    }
+    const layer = lyricLayer(ctx.canvas, style, layout, fx.motion === 'karaoke' ? t : 0);
+    ctx.shadowColor = 'transparent';
+    if (fx.shadow === 'drop' || fx.shadow === 'glow') {
+      const alpha = Math.round(255 * percent(fx.shadowOpacity))
+        .toString(16)
+        .padStart(2, '0');
+      ctx.shadowColor = fx.shadowColor + alpha;
+      ctx.shadowBlur = (fontSize * fx.blur) / 100;
+      ctx.shadowOffsetX = fx.shadow === 'drop' ? (fontSize * fx.shadowX) / 100 : 0;
+      ctx.shadowOffsetY = fx.shadow === 'drop' ? (fontSize * fx.shadowY) / 100 : 0;
+    }
+    ctx.translate(x, y);
+    if (t < 1 && entering) {
+      if (fx.motion === 'wipe') {
+        const mask = new Path2D();
+        // Include the shadow in the sweep to avoid a sudden flash at the ends.
+        const pad = fx.shadow === 'off' ? 0 : ctx.shadowBlur * 1.5 + Math.abs(ctx.shadowOffsetX);
+        mask.rect(-x, -y, Math.max(0, x + (t - 0.5) * (bounds.w + 2 * pad)), ctx.canvas.height);
+        ctx.clip(mask);
+      } else {
+        ctx.globalAlpha *= t;
+        if (fx.motion === 'rise') ctx.translate(0, fontSize * 0.65 * (1 - t));
+        if (fx.motion === 'flip') ctx.scale(1, t);
+        if (fx.motion === 'zoom') ctx.scale(0.7 + 0.3 * t, 0.7 + 0.3 * t);
+      }
+    }
+    ctx.drawImage(layer, -layer.width / 2, -layer.height / 2);
+    ctx.restore();
+  }
+
+  function drawLyric(
+    ctx,
+    style,
+    text,
+    box,
+    unit = Math.min(ctx.canvas.width, ctx.canvas.height) / 100,
+    progress = 1
+  ) {
+    const layout = lyricLayout(ctx.canvas, style, text, box, unit);
+    paintLyric(ctx, style, layout, progress);
+    return layout.bounds;
+  }
+
   function draw(canvas, p, time) {
-    const { boxes, labels, unit, lines, fontSize, tx } = composition(canvas, p, time);
+    const { boxes, labels, unit, lyric, style, clip } = composition(canvas, p, time);
     const ctx = canvas.getContext('2d');
     ctx.save();
     ctx.resetTransform();
@@ -414,22 +617,15 @@
       ctx.strokeText(name, tx, ty);
       ctx.fillText(name, tx, ty);
     });
-    const style = p.lyric;
-    ctx.globalAlpha = percent(style.opacity);
-    ctx.font = fontAt(style.font, fontSize);
-    ctx.fillStyle = style.color;
-    ctx.textAlign = style.align || 'center';
-    ctx.strokeStyle = style.strokeColor;
-    ctx.lineWidth = Math.min(style.stroke * unit, fontSize * 0.32);
-    lines.forEach((line, i) => {
-      if (!line) return;
-      const y = boxes.lyric.y + (i + 0.5) * fontSize * 1.22;
-      if (style.stroke > 0) ctx.strokeText(line, tx, y);
-      ctx.fillText(line, tx, y);
-    });
+    const animated = clip && style.fx?.motion && style.fx.motion !== 'none';
+    paintLyric(ctx, style, lyric, animated ? Model.lyricProgress(clip, style.fx, time) : 1);
     ctx.restore();
     return boxes;
   }
 
-  window.Stage = Object.freeze({ prepare, draw, defaults, layout });
+  function resetMetrics() {
+    metrics.clear();
+    lyricLayers = new WeakMap();
+  }
+  window.Stage = Object.freeze({ prepare, draw, drawLyric, defaults, layout, resetMetrics });
 })();

@@ -72,10 +72,42 @@
     const url = URL.createObjectURL(blob);
     const player = new Audio();
     let disposed = false;
+    let context, source, gain;
+    let level = 1;
+    function setVolume(volume = 100, muted = false) {
+      if (disposed) return;
+      if (!Number.isInteger(volume) || volume < 0 || volume > 200)
+        throw new Error('音量必须是 0 到 200 的整数。');
+      const next = muted ? 0 : volume / 100;
+      if (next === level) return;
+      level = next;
+      if (!gain) return;
+      const now = context.currentTime;
+      // Ramp only while playing. A changed paused track must start at the new level.
+      gain.gain.cancelAndHoldAtTime(now);
+      if (player.paused) gain.gain.setValueAtTime(level, now);
+      else gain.gain.linearRampToValueAtTime(level, now + 0.012);
+    }
+    async function play() {
+      if (disposed) throw new DOMException('音频已关闭。', 'AbortError');
+      // Keep the waveform and source file untouched. Create the playback graph
+      // during a user gesture so the browser can start or resume the context.
+      if (!context) {
+        context = new AudioContext();
+        source = context.createMediaElementSource(player);
+        gain = context.createGain();
+        gain.gain.value = level;
+        source.connect(gain).connect(context.destination);
+      }
+      await Promise.all([context.resume(), player.play()]);
+    }
     const dispose = () => {
       if (disposed) return;
       disposed = true;
       player.pause();
+      source?.disconnect();
+      gain?.disconnect();
+      context?.close().catch(() => {});
       player.removeAttribute('src');
       player.load();
       URL.revokeObjectURL(url);
@@ -84,7 +116,7 @@
       await preload(player, url);
       const { peaks, duration } = await waveform(blob, player.duration);
       if (!Number.isFinite(duration) || duration <= 0) throw new Error('无法确定音频时长，请检查源文件。');
-      return { player, peaks, duration, dispose };
+      return { player, peaks, duration, setVolume, play, dispose };
     } catch (error) {
       dispose();
       throw error;

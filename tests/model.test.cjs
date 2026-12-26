@@ -36,6 +36,8 @@ test('project stores length-prefixed UTF-8 and exact audio bytes in a Unicode pa
   project.title = '特别版 · 画面 🎨';
   project.people[2].name = '阿青（主唱）';
   project.audioName = '原始录音.wav';
+  project.volume = 150;
+  project.muted = true;
   project.rows[8][0].text = '第一行\n第二行';
   const audio = Uint8Array.from([0, 255, 128, 13, 10, 0, 34, 123, 125]);
   await writeProject(dest, { project, audio });
@@ -55,6 +57,25 @@ test('project stores length-prefixed UTF-8 and exact audio bytes in a Unicode pa
   await writeProject(dest, { project: next, audio: null });
   assert.deepEqual(await readProject(dest), { project: next, template: false, audio: null });
   assert.deepEqual(await fs.readdir(dir), [path.basename(dest)]);
+});
+
+test('old projects restore unity gain and current projects keep volume separate from mute', () => {
+  const project = Model.create();
+  assert.equal(project.volume, 100);
+  assert.equal(project.muted, false);
+  const legacy = Model.portable(project);
+  delete legacy.volume;
+  delete legacy.muted;
+  assert.deepEqual(Model.parse(legacy), project);
+  for (const volume of [0, 1, 50, 100, 150, 200]) {
+    for (const muted of [true, false]) {
+      const original = { ...project, volume, muted };
+      assert.deepEqual(Model.parse(Model.portable(original)), original);
+    }
+  }
+  for (const volume of [-1, 0.5, 201, NaN, Infinity, '100', null])
+    assert.throws(() => Model.parse({ ...legacy, volume }));
+  for (const muted of [1, 0, 'false', null]) assert.throws(() => Model.parse({ ...legacy, muted }));
 });
 
 test('template preserves appearance and excludes binary audio', async (t) => {

@@ -1,10 +1,11 @@
 'use strict';
-const { app, BrowserWindow, dialog, ipcMain, shell, Menu, screen } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, screen, clipboard, session } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 
 const { encode } = require('./encode.cjs');
+const ExportProfiles = require('./export-profiles.js');
 const { readProject, writeProject } = require('./project.cjs');
 const resource = (name) =>
   path.join(
@@ -83,6 +84,9 @@ function handle(name, fn) {
   });
 }
 handle('info', () => ({ version: app.getVersion() }));
+const integrations = { app, dialog, clipboard, shell, session, handle, window: () => win };
+require('./gezi.cjs').registerGezi(integrations);
+require('./font-store.cjs').registerFonts(integrations);
 handle('updates', () => shell.openExternal(repo + '/releases/latest'));
 handle('reveal', () => {
   if (lastOutput) shell.showItemInFolder(lastOutput);
@@ -170,43 +174,52 @@ async function cleanup(j) {
   if (win && !win.isDestroyed()) win.setProgressBar(-1);
   await fs.rm(j.dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 220 }).catch(() => {});
 }
-handle('begin', async ({ format, quality, fps, duration, title: label, audio }) => {
-  if (job) throw Error('已有任务正在导出。');
-  if (
-    !['mp4', 'mov', 'mkv', 'webm'].includes(format) ||
-    !['small', 'standard', 'high', 'master'].includes(quality) ||
-    ![24, 25, 30, 50, 60].includes(fps) ||
-    !Number.isFinite(duration) ||
-    duration < 0.1 ||
-    duration > 86400
-  )
-    throw Error('不支持的导出参数。');
-  const output = await savePath(safeName(label), format, '导出 ' + format.toUpperCase() + ' 视频');
-  if (!output) return false;
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'each-sings-'));
-  const j = (job = {
-    dir,
-    format,
-    quality,
-    output,
-    fps,
-    duration,
-    frames: [],
-    audio: null,
-    cancel: new AbortController(),
-    encoding: false,
-  });
-  try {
-    if (audio?.length) {
-      j.audio = path.join(dir, 'input.audio');
-      await fs.writeFile(j.audio, audio);
+handle(
+  'begin',
+  async ({ format, quality, fps, duration, title: label, audio, volume = 100, width, height }) => {
+    if (job) throw Error('已有任务正在导出。');
+    if (
+      !['mp4', 'mov', 'mkv', 'webm'].includes(format) ||
+      !['small', 'standard', 'high', 'master'].includes(quality) ||
+      !ExportProfiles.validate(width, height, fps) ||
+      !Number.isInteger(volume) ||
+      volume < 0 ||
+      volume > 200 ||
+      !Number.isFinite(duration) ||
+      duration < 0.1 ||
+      duration > 86400
+    )
+      throw Error('不支持的导出参数。');
+    const output = await savePath(safeName(label), format, '导出 ' + format.toUpperCase() + ' 视频');
+    if (!output) return false;
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'each-sings-'));
+    const j = (job = {
+      dir,
+      format,
+      quality,
+      output,
+      fps,
+      width,
+      height,
+      duration,
+      volume,
+      frames: [],
+      audio: null,
+      cancel: new AbortController(),
+      encoding: false,
+    });
+    try {
+      if (audio?.length) {
+        j.audio = path.join(dir, 'input.audio');
+        await fs.writeFile(j.audio, audio);
+      }
+      return true;
+    } catch (e) {
+      await cleanup(j);
+      throw e;
     }
-    return true;
-  } catch (e) {
-    await cleanup(j);
-    throw e;
   }
-});
+);
 handle('frame', async (start, data) => {
   const j = job;
   if (!j || j.cancel.signal.aborted || j.encoding) throw Error('已取消导出');
@@ -214,9 +227,11 @@ handle('frame', async (start, data) => {
     !Number.isInteger(start) ||
     start < 0 ||
     !(data instanceof Uint8Array) ||
-    data.length > 96 * 1024 * 1024
+    data.length > 160 * 1024 * 1024
   )
     throw Error('画帧数据异常。');
+  const [width, height] = ExportProfiles.pngSize(data);
+  if (width !== j.width || height !== j.height) throw Error('导出画面尺寸与选择的分辨率不一致。');
   const file = String(j.frames.length).padStart(6, '0') + '.png';
   await fs.writeFile(path.join(j.dir, file), data);
   j.frames.push({ start, file });
