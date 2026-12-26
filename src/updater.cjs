@@ -7,7 +7,10 @@ function createUpdates(updater, { canRestart, sendProgress }) {
   updater.allowDowngrade = false;
   updater.disableWebInstaller = true;
   updater.disableDifferentialDownload = false;
-  updater.on('error', (e) => console.warn('更新服务', e?.message?.slice(0, 300)));
+  updater.on('error', (e) => {
+    if (phase === 'installing' || phase === 'discarding') phase = 'ready';
+    console.warn('更新服务', e?.message?.slice(0, 300));
+  });
   updater.on('download-progress', ({ percent, bytesPerSecond }) => sendProgress({ percent, bytesPerSecond }));
   updater.on('update-route', sendProgress);
   let file = null,
@@ -61,10 +64,13 @@ function createUpdates(updater, { canRestart, sendProgress }) {
       if (phase === 'check') phase = 'idle';
     }
   }
-  async function download() {
+  function checkRestart(discard) {
+    if (!canRestart(discard === true)) throw Error('请先处理未保存的修改或等待导出完成。');
+  }
+  async function download(discard = false) {
+    checkRestart(discard);
     if (phase === 'ready') return true;
     if (phase !== 'offered' || !token) throw Error('请先检查版本更新。');
-    if (!canRestart()) throw Error('请先保存当前工程或等待导出完成。');
     phase = 'download';
     try {
       const result = await updater.downloadUpdate(token);
@@ -85,15 +91,23 @@ function createUpdates(updater, { canRestart, sendProgress }) {
   function cancel() {
     if (phase === 'download') token?.cancel();
   }
-  function install() {
+  function install(discard = false) {
     if (phase !== 'ready') throw Error('更新包还未准备好。');
-    if (!canRestart()) throw Error('工程尚未保存或正在导出，请保存后再试。');
+    checkRestart(discard);
     phase = 'verifying';
     return updater.verifyInstaller(file, authenticated).then(
       () => {
         phase = 'ready';
-        if (!canRestart()) throw Error('工程尚未保存或正在导出，请保存后再试。');
-        restart();
+        checkRestart(discard);
+        // Only the verified installer may request a quit without saving.
+        phase = discard === true ? 'discarding' : 'installing';
+        try {
+          updater.quitAndInstall(true, true);
+          if (phase === 'ready') throw Error('更新程序未能启动，请重新检查更新。');
+        } catch (error) {
+          phase = 'ready';
+          throw error;
+        }
       },
       () => {
         phase = 'idle';
@@ -103,10 +117,6 @@ function createUpdates(updater, { canRestart, sendProgress }) {
       }
     );
   }
-  function restart() {
-    phase = 'installing';
-    updater.quitAndInstall(true, true);
-  }
-  return { check, download, cancel, install };
+  return { check, download, cancel, install, discarding: () => phase === 'discarding' };
 }
 module.exports = { createUpdates };

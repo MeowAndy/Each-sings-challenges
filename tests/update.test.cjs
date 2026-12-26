@@ -6,7 +6,8 @@ const { createUpdates } = require('../src/updater.cjs');
 function stub() {
   const api = new EventEmitter();
   const logs = [];
-  let editable = false;
+  let busy = false,
+    dirty = false;
   const tok = {
     cancelled: false,
     cancel() {
@@ -30,8 +31,11 @@ function stub() {
     assert.equal(manifest, info);
   };
   api.quitAndInstall = (...args) => logs.push(args);
-  const ctrl = createUpdates(api, { canRestart: () => !editable, sendProgress: (r) => logs.push(r.percent) });
-  return { ctrl, logs, api, info, tok, block: (v) => (editable = v) };
+  const ctrl = createUpdates(api, {
+    canRestart: (discard) => !busy && (!dirty || discard),
+    sendProgress: (r) => logs.push(r.percent),
+  });
+  return { ctrl, logs, api, info, tok, block: (v) => (busy = v), edit: (v) => (dirty = v) };
 }
 test('startup check never downloads without consent and never installs on ordinary exit', async () => {
   const { ctrl, logs, api } = stub();
@@ -46,7 +50,7 @@ test('startup check never downloads without consent and never installs on ordina
   assert.throws(() => ctrl.install());
   assert.deepEqual(logs, []);
 });
-test('update publishes progress and installs silently with restart only after edits are saved', async () => {
+test('update publishes progress and waits for an active job before restarting', async () => {
   const { ctrl, logs, block } = stub();
   await ctrl.check();
   assert.equal(await ctrl.download(), true);
@@ -58,6 +62,52 @@ test('update publishes progress and installs silently with restart only after ed
   assert.deepEqual(logs, ['download', 51, [true, true]]);
   assert.throws(() => ctrl.install());
 });
+test('unsaved edits require explicit consent and download consent never carries over to install', async () => {
+  const { ctrl, edit, logs } = stub();
+  edit(true);
+  await ctrl.check();
+  for (const value of [undefined, false, 'true', 1, {}]) await assert.rejects(ctrl.download(value));
+  assert.equal(await ctrl.download(true), true);
+  assert.equal(ctrl.discarding(), false);
+  await assert.rejects(ctrl.download());
+  for (const value of [undefined, false, 'true', 1, {}]) assert.throws(() => ctrl.install(value));
+  await ctrl.install(true);
+  assert.equal(ctrl.discarding(), true);
+  assert.deepEqual(logs, ['download', 51, [true, true]]);
+});
+test('discard cannot interrupt export, even if it starts during verification', async () => {
+  const { ctrl, edit, block, api, logs } = stub();
+  edit(true);
+  await ctrl.check();
+  block(true);
+  await assert.rejects(ctrl.download(true));
+  block(false);
+  await ctrl.download(true);
+  api.verifyInstaller = async () => block(true);
+  await assert.rejects(ctrl.install(true));
+  assert.throws(() => ctrl.install(true));
+  assert.equal(ctrl.discarding(), false);
+  assert.deepEqual(logs, ['download', 51]);
+});
+test('unsaved work stays protected when the installer fails to start', async () => {
+  const { ctrl, edit, api } = stub();
+  edit(true);
+  await ctrl.check();
+  await ctrl.download(true);
+  api.quitAndInstall = () => api.emit('error', Error('installer unavailable'));
+  await assert.rejects(ctrl.install(true));
+  assert.equal(ctrl.discarding(), false);
+  assert.throws(() => ctrl.install());
+  api.quitAndInstall = () => {
+    throw Error('start failed');
+  };
+  await assert.rejects(ctrl.install(true));
+  assert.equal(ctrl.discarding(), false);
+  edit(false);
+  api.quitAndInstall = () => {};
+  await ctrl.install();
+  assert.equal(ctrl.discarding(), false);
+});
 test('a changed installer is rejected before restarting, and a fresh check is required', async () => {
   const { api, ctrl, logs } = stub();
   api.verifyInstaller = async () => {
@@ -65,7 +115,8 @@ test('a changed installer is rejected before restarting, and a fresh check is re
   };
   await ctrl.check();
   await ctrl.download();
-  await assert.rejects(ctrl.install(), /完整性校验/);
+  await assert.rejects(ctrl.install(true), /完整性校验/);
+  assert.equal(ctrl.discarding(), false);
   assert.throws(() => ctrl.install());
   await assert.rejects(ctrl.download());
   assert.deepEqual(logs, ['download', 51]);

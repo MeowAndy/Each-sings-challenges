@@ -1,6 +1,6 @@
 {
   "name": "each-sings-challenges",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "private": true,
   "description": "各唱各挑战 · 多人合唱视频编辑器",
   "author": "MeowAndy",
@@ -28,7 +28,8 @@
     "check:editing": "node tests/editing.cjs",
     "check:lyrics": "node tests/lyrics.cjs",
     "clean:screenshots": "node tests/clean-screenshots.cjs",
-    "check:wordart": "node tests/wordart.cjs"
+    "check:wordart": "node tests/wordart.cjs",
+    "check:updates": "node tests/update-dialog.cjs"
   },
   "devDependencies": {
     "7zip-bin": "5.2.0",

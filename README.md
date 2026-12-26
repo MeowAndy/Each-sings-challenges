@@ -2,7 +2,7 @@
 
 给一首歌配上人物头像和逐句歌词，谁在唱，谁的头像就亮起。可以做双人对唱、经典八人挑战，也能给最多 100 位主唱安排时间，每人还能配一个和声头像。
 
-[下载 Windows x64 安装包](https://github.com/MeowAndy/Each-sings-challenges/releases/latest) · [查看全部版本](https://github.com/MeowAndy/Each-sings-challenges/releases) · [1.1.4 更新说明](docs/releases/1.1.4.md) · [艺术字库](https://github.com/MeowAndy/Each-sings-challenges-wordart) · [在线字体库](https://github.com/MeowAndy/Each-sings-challenges-fonts)
+[下载 Windows x64 安装包](https://github.com/MeowAndy/Each-sings-challenges/releases/latest) · [查看全部版本](https://github.com/MeowAndy/Each-sings-challenges/releases) · [1.1.5 更新说明](docs/releases/1.1.5.md) · [艺术字库](https://github.com/MeowAndy/Each-sings-challenges-wordart) · [在线字体库](https://github.com/MeowAndy/Each-sings-challenges-fonts)
 
 ![20 人布局示例，主唱和声分轨，歌词紧贴音频下方](docs/editor.png)
 
@@ -15,7 +15,7 @@
 **从 1.1.1 起**，检查版本或下载安装包时，如果 GitHub 直连失败，软件会先走 GitHub 官方 API，仍失败时再尝试 GH-Proxy 和 GHProxy.net 两条公共加速线路，无需自行配置 VPN 或代理。加速服务只接收公开更新文件的请求。实际速度和可用性取决于当地网络及服务状态。
 
 - 打开软件后自动检查更新。首次检查失败会提示，并在 30 秒后重试一次。点左上角“快捷键”右侧的“检查更新”，即可手动检查。没有新版时会弹出“已是最新版本”。“使用帮助”里可以看到上次检查时间、结果和线路。
-- 确认更新后才会下载、校验、安装并重启。若有未保存的修改，软件会先提示保存。选择“稍后提醒”可留到下次启动再处理，断网时仍可编辑。
+- 从 1.1.5 起，有未保存的修改时可以选择“保存并更新”“不保存并更新”或“稍后提醒”。选择“不保存并更新”将直接下载并校验安装包，重启时放弃本次未保存的修改，已保存的文件保持不变。取消下载或校验失败后仍可继续编辑。没有修改时点“立即更新”即可。
 - 直连时保留差分下载。使用加速线路时，软件逐块校验数据，换线后可从已验证的分块继续下载。更新器会验证更新清单的 Ed25519 签名，并在安装前核对完整安装包的 SHA-512。发行页的 `latest.yml` 和 `.exe.blockmap` 无需手动下载。
 
 请把工程和模板放在安装目录以外的个人文件夹中。需要卸载时，打开 Windows 的“已安装的应用”。
@@ -161,6 +161,7 @@ npm run check:group
 npm run check:volume
 npm run check:lyrics
 npm run check:wordart
+npm run check:updates
 npm run check:hires
 npm run check:fonts
 npm run check:editing
@@ -175,6 +176,7 @@ npm run dist
 - `npm run check:roster`、`npm run check:editing`、`npm run check:fade` 分别验证人数变更、编辑和撤销、导出视频中的和声亮度与中文字形。
 - `npm run check:lyrics` 逐一预览 16 套经典样式，检查单句覆盖、撤销、重开和导出 MP4 动画帧。
 - `npm run check:wordart` 检查艺术字同步、搜索、收藏、离线重开，并对比 128 套样式的预览与 MP4 成片。设置 `ESC_REQUIRE_CATALOG=1` 可要求必须成功连接 GitHub。
+- `npm run check:updates` 在独立测试环境模拟新版提示、保存与跳过保存、取消下载和重试，不会安装软件。
 - `npm run check:volume` 检查音量与静音。 `npm run check:hires` 实际导出高帧率与 8K 成片。 `npm run check:fonts` 联网取一份字体，再离线验证工程重开。
 - `npm run dist` 在 `dist` 中生成带安装向导的 Windows x64 Setup 和配套更新文件。
 

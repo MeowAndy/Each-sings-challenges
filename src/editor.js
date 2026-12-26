@@ -1789,12 +1789,9 @@ function showUpdateInfo(result) {
   $('updateTitle').textContent = '发现新版本 v' + result.version;
   $('updateRoute').textContent = updateRoute ? '版本来源 · ' + updateRoute : '';
   $('updateNotes').textContent = result.notes || '新版已发布。确认后软件将自动完成下载和安装。';
-  $('updateTip').textContent =
-    '当前版本 ' +
-    $('version').textContent +
-    '。' +
-    (dirty ? '更新前请先保存工程。' : '') +
-    '确认后自动下载、安装并重启。';
+  $('updateTip').textContent = '当前版本 ' + $('version').textContent + '。确认后自动下载、安装并重启。';
+  $('discardNotice').hidden = !dirty;
+  $('discardUpdate').hidden = !dirty;
   $('later').textContent = '稍后提醒';
   $('later').disabled = false;
   $('acceptUpdate').hidden = false;
@@ -1879,15 +1876,19 @@ action('later', async () => {
   $('updateTip').textContent = '正在取消下载…';
   await desktop.cancelUpdate();
 });
-action('acceptUpdate', async () => {
-  if (working || updating) return;
-  if (dirty) {
+action('acceptUpdate', () => startUpdate(false));
+action('discardUpdate', () => startUpdate(true));
+async function startUpdate(discard) {
+  if (working || updating || !updateDialog.open) return;
+  if (dirty && !discard) {
     await guard(() => save(false, false));
     if (dirty || !updateDialog.open) return;
   }
   working = true;
   updating = true;
   $('acceptUpdate').hidden = true;
+  $('discardUpdate').hidden = true;
+  $('discardNotice').hidden = true;
   $('later').textContent = '取消下载';
   $('updateTitle').textContent = '正在下载更新';
   updateRoute = '';
@@ -1896,8 +1897,8 @@ action('acceptUpdate', async () => {
   $('updateBar').removeAttribute('value');
   $('updateBar').hidden = false;
   try {
-    const done = await desktop.downloadUpdate();
-    if (!done) {
+    const done = await desktop.downloadUpdate(discard);
+    if (!done || $('later').disabled) {
       updateDialog.close();
       checkStatus('available', '已取消下载，可再次检查更新。', updateRoute);
       note('已取消更新。下次启动时将重新检查。');
@@ -1907,7 +1908,7 @@ action('acceptUpdate', async () => {
     $('updateBar').value = 100;
     $('updateTitle').textContent = '即将重启';
     $('updateTip').textContent = '更新包已就绪，正在安装新版。';
-    await desktop.installUpdate();
+    await desktop.installUpdate(discard);
     setTimeout(() => {
       if (updateDialog.open) {
         updateDialog.close();
@@ -1922,4 +1923,4 @@ action('acceptUpdate', async () => {
     working = false;
     updating = false;
   }
-});
+}

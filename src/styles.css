@@ -935,6 +935,18 @@ dialog p {
 }
 #updateDlg .row {
   margin-top: 20px;
+  flex-wrap: wrap;
+}
+#updateDlg #later {
+  margin-right: auto;
+}
+#discardNotice {
+  margin-top: 8px;
+  color: var(--gold);
+  font-size: 13px;
+}
+#discardUpdate {
+  color: var(--gold);
 }
 #updateDlg progress {
   width: 100%;

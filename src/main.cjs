@@ -274,15 +274,20 @@ function updateService() {
     const { createClient } = require('./update-client.cjs');
     const { createUpdates } = require('./updater.cjs');
     updates = createUpdates(createClient(), {
-      canRestart: () => !dirty && !job && !closing,
+      canRestart: (discard) => (!dirty || discard) && !job && !closing,
       sendProgress: (data) => {
         if (win && !win.isDestroyed()) win.webContents.send('updateProgress', data);
       },
+    });
+    // Keep the editor dirty until electron-updater actually starts its own quit.
+    // A regular window close, including during download, must still warn.
+    require('electron').autoUpdater.on('before-quit-for-update', () => {
+      if (updates.discarding() && !job) closing = true;
     });
   }
   return updates;
 }
 handle('checkUpdates', () => (app.isPackaged ? updateService().check() : { status: 'development' }));
-handle('downloadUpdate', () => updateService().download());
+handle('downloadUpdate', (discard) => updateService().download(discard));
 handle('cancelUpdate', () => updateService().cancel());
-handle('installUpdate', () => updateService().install());
+handle('installUpdate', (discard) => updateService().install(discard));
