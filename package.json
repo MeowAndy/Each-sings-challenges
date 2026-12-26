@@ -30,7 +30,8 @@
     "clean:screenshots": "node tests/clean-screenshots.cjs",
     "check:wordart": "node tests/wordart.cjs",
     "check:updates": "node tests/update-dialog.cjs",
-    "check:covers": "node tests/covers.cjs"
+    "check:covers": "node tests/covers.cjs",
+    "check:lyric-boundary": "node tests/lyric-boundary.cjs"
   },
   "devDependencies": {
     "7zip-bin": "5.2.0",

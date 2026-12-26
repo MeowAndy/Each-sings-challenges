@@ -630,6 +630,8 @@ function sync() {
   if (!isText) $('who').src = isHarmony(row) ? who().harmony.art : who().art;
   $('chooseName').textContent = isText ? '歌词' : display(row);
   $('slot').textContent = isText ? '单句' : slot(person) + (isHarmony(row) ? ' · 和声' : ' · 头像');
+  $('lyricTimingTip').hidden = !isText;
+  $('singerTimingTip').hidden = isText;
 
   const start = Math.min(t, Math.max(0, p.duration - 0.1));
   $('a').value = c?.a ?? round(start);
@@ -879,6 +881,10 @@ function play() {
   }
   frame();
 }
+function positionClip(node, c) {
+  node.style.left = (c.a / p.duration) * 100 + '%';
+  node.style.width = ((Math.min(c.b, p.duration) - c.a) / p.duration) * 100 + '%';
+}
 function drawRows() {
   activeKey = '';
   allRows().forEach((i) => {
@@ -891,13 +897,19 @@ function drawRows() {
       if (c.a >= p.duration) return;
       const node = el('div', 'clip' + (i === row && j === idx ? ' chosen' : ''));
       node.dataset.idx = j;
-      node.style.left = (c.a / p.duration) * 100 + '%';
-      node.style.width = ((Math.min(c.b, p.duration) - c.a) / p.duration) * 100 + '%';
+      positionClip(node, c);
       const text = i === count() ? c.text : display(i);
       node.title = text + '  ' + fmt(c.a, 3) + ' – ' + fmt(c.b, 3);
       const label = el('span');
       label.textContent = (c.style ? '✦ ' : '') + text;
-      node.append(el('i', 'start'), label, el('i', 'end'));
+      const left = el('i', 'start'),
+        right = el('i', 'end');
+      if (i === count()) {
+        const title = '拖动分界线同时调整前后两句，按住 Alt 可单独调整';
+        if (list[j - 1]?.b === c.a) left.title = title;
+        if (list[j + 1]?.a === c.b) right.title = title;
+      }
+      node.append(left, label, right);
       lane.append(node);
     });
   });
@@ -971,6 +983,15 @@ action('apply', () => {
   if (!$('a').value || !$('b').value || a < 0 || b > p.duration || b <= a)
     return note('请输入有效起止时间，结束不能超过 ' + p.duration + ' 秒。');
   if (Group.adjust(a, b)) return;
+  if (row === count() && selected()) {
+    const times = Intervals.retimeLyric(listFor(row), idx, a, b, p.duration);
+    if (!times) return note('请给相邻歌词保留时间，不能跨过整句。');
+    if (selected().a === a && selected().b === b) return;
+    pause();
+    remember();
+    applyLyricTimes(times);
+    return chooseAt(row, selected());
+  }
   if (listFor(row).some((v, j) => idx !== j && a < v.b && b > v.a))
     return note('同一条轨道的时间不能重叠，请先移动相邻区间。');
   pause();
@@ -984,6 +1005,63 @@ action('apply', () => {
   sortRow();
   chooseAt(row, c);
 });
+// Keep the original cue objects, including their text and individual effects.
+function applyLyricTimes({ a, b, prevEnd, nextStart }) {
+  const list = listFor(row);
+  Object.assign(list[idx], { a, b });
+  if (prevEnd != null) list[idx - 1].b = prevEnd;
+  if (nextStart != null) list[idx + 1].a = nextStart;
+}
+function previewLyricTimes(g, x) {
+  // Preserve where the user grabbed the handle. Even a small nudge to the
+  // right should move the boundary right, including when grabbed near its left.
+  const delta = Math.round((x - g.x) * 100) / 100;
+  const start = g.type === 'end' ? g.a : g.a + delta;
+  const times = Intervals.retimeLyric(
+    g.old.rows[row],
+    idx,
+    start,
+    g.type === 'end' ? g.b + delta : g.b,
+    p.duration,
+    g.type
+  );
+  if (!times) return;
+  g.moved = true;
+  applyLyricTimes(times);
+  const list = listFor(row),
+    lane = $('lane' + row);
+  const right = g.type === 'end' || (g.type === 'move' && times.a > g.a);
+  const neighbor = right ? idx + 1 : idx - 1;
+  const linked = right ? times.nextStart === times.b : times.prevEnd === times.a;
+  // Only these three clips can move. Keep the rest of a large timeline in place.
+  for (let j = idx - 1; j <= idx + 1; j++) {
+    const node = lane.querySelector('[data-idx="' + j + '"]');
+    if (!node) continue;
+    positionClip(node, list[j]);
+    node.classList.toggle('linkedLyric', linked && j === neighbor);
+  }
+  $('a').value = times.a;
+  $('b').value = times.b;
+  $('measure').textContent = round(times.b - times.a) + ' s';
+  $('slot').textContent = linked ? '两句联动' : '单句';
+  $('rangeTime').textContent = fmt(times.a, 2) + ' – ' + fmt(times.b, 2);
+  if (!g.hint) {
+    g.hint = el('div', 'lyricDurations');
+    g.hint.append(el('span'), el('span'));
+    lane.append(g.hint);
+  }
+  g.hint.hidden = !linked;
+  if (linked) {
+    const first = list[right ? idx : idx - 1],
+      second = list[right ? idx + 1 : idx];
+    const length = (cue) => round(cue.b - cue.a) + ' 秒';
+    g.hint.firstChild.textContent = length(first);
+    g.hint.lastChild.textContent = length(second);
+    g.hint.style.left = 'clamp(86px,' + (first.b / p.duration) * 100 + '%,calc(100% - 86px))';
+  }
+  activeKey = '';
+  seek(g.type === 'move' ? clamp(x, times.a, times.b - 0.001) : right ? times.b - 0.001 : times.a);
+}
 action('split', () => {
   const v = round(t),
     ids = Group.splitTargets(v);
@@ -1088,7 +1166,21 @@ tracks.onpointerdown = (e) => {
   const hi = Math.min(p.duration, ...others.filter((v) => v.a >= b).map((v) => v.a));
   if (!c) seek(a);
   choose(i, c);
-  drag = { id: e.pointerId, type, x, left: e.clientX, a, b, c, old: Model.copy(p), lo, hi, moved: false };
+  const linkLyrics = i === count() && !!c && !e.altKey;
+  drag = {
+    id: e.pointerId,
+    type,
+    x,
+    left: e.clientX,
+    a,
+    b,
+    c,
+    old: Model.copy(p),
+    lo,
+    hi,
+    moved: false,
+    linkLyrics,
+  };
 };
 tracks.onpointermove = (e) => {
   if (!drag || drag.id !== e.pointerId) return;
@@ -1116,6 +1208,7 @@ tracks.onpointermove = (e) => {
   const y = snap(x);
   let a = g.a,
     b = g.b;
+  if (g.linkLyrics) return previewLyricTimes(g, x);
   if (g.type === 'new') {
     if (Group.grouped(row)) {
       a = Math.min(g.a, y);
@@ -1170,6 +1263,13 @@ tracks.onpointerup = (e) => {
   }
   if (g.type === 'range') return Group.endRight(g);
   if (g.span) return Group.finish(g);
+  if (g.linkLyrics && g.moved) {
+    if (g.c.a !== g.a || g.c.b !== g.b) remember(g.old);
+    drawRows();
+    sync();
+    paint(true);
+    return;
+  }
   if (g.moved && g.c) {
     remember(g.old);
     seek(g.c.a);

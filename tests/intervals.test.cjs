@@ -4,9 +4,46 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
-const { edit, move } = require('../src/intervals.js');
+const { edit, move, retimeLyric } = require('../src/intervals.js');
 
 const clips = (...pairs) => pairs.map(([a, b]) => ({ a, b }));
+
+test('a lyric roll keeps the two outside boundaries and preserves millisecond precision', () => {
+  const list = Object.freeze(clips([10, 20], [20, 30], [30, 40]).map(Object.freeze));
+  const drag = (a, b, mode) => retimeLyric(list, 1, a, b, 120, mode);
+  assert.deepEqual(drag(20, 32, 'end'), { a: 20, b: 32, prevEnd: 20, nextStart: 32 });
+  assert.deepEqual(drag(18.375, 30, 'start'), { a: 18.375, b: 30, prevEnd: 18.375, nextStart: 30 });
+  assert.deepEqual(drag(21.125, 29.875), { a: 21.125, b: 29.875, prevEnd: 21.125, nextStart: 29.875 });
+  assert.equal(drag(10, 35), null);
+  assert.equal(drag(20, 40), null);
+  assert.equal(drag(38, 35), null);
+  assert.equal(drag(20, 45, 'end').nextStart, 39.9);
+  assert.equal(drag(0, 30, 'start').prevEnd, 10.1);
+});
+test('moving the full lyric trims only the neighbor in its path', () => {
+  const list = clips([10, 20], [20, 30], [30, 40]);
+  const shift = (a) => retimeLyric(list, 1, a, 30, 120, 'move');
+  assert.deepEqual(shift(22), { a: 22, b: 32, prevEnd: 20, nextStart: 32 });
+  assert.deepEqual(shift(18), { a: 18, b: 28, prevEnd: 18, nextStart: 30 });
+  assert.deepEqual(shift(64), { a: 29.9, b: 39.9, prevEnd: 20, nextStart: 39.9 });
+});
+test('free edges consume the gap first and a reversed drag restores it', () => {
+  const list = clips([1, 3], [4, 7], [8, 9]);
+  const drag = (b) => retimeLyric(list, 1, 4, b, 12, 'end');
+  assert.equal(drag(7.9).nextStart, 8);
+  assert.equal(drag(8.5).nextStart, 8.5);
+  assert.equal(drag(6.5).nextStart, 8);
+  assert.deepEqual(list, clips([1, 3], [4, 7], [8, 9]));
+});
+test('very short, first, last and temporarily truncated lyrics stay valid', () => {
+  const list = clips([0, 0.015], [0.015, 1], [1, 1.019]);
+  assert.equal(retimeLyric(list, 1, 0, 1, 2, 'start').a, 0.015);
+  assert.equal(retimeLyric(list, 1, 0.015, 2, 2, 'end').b, 1);
+  assert.equal(retimeLyric(list, 0, -2, 0.015, 2, 'start').a, 0);
+  assert.equal(retimeLyric(list, 2, 1, 5, 2, 'end').b, 2);
+  assert.equal(retimeLyric(list, 1, 0.2, 1, 0.7, 'start').b, 1);
+  assert.equal(retimeLyric(list, 1, 0.2, 1, 0.7), null);
+});
 
 test('classic script and CommonJS expose the same interval operations', () => {
   const ctx = vm.createContext({});

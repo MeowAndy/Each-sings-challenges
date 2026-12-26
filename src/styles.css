@@ -737,6 +737,44 @@ details button {
 .end {
   right: 0;
 }
+.lyr .clip .start {
+  left: -1px;
+}
+.lyr .clip .end {
+  right: -1px;
+}
+.lyr .clip.linkedLyric {
+  outline: 1px solid var(--gold);
+  background-color: #795c35;
+  color: #fff5df;
+}
+.lyricDurations {
+  position: absolute;
+  bottom: calc(100% + 1px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 1px 8px;
+  color: #ffe6b5;
+  background: #3d3020;
+  border: 1px solid #9a7e51;
+  border-radius: 5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lyricDurations span:first-child {
+  text-align: right;
+}
+.lyr .clip i[title]:hover:after {
+  height: 80%;
+  width: 4px;
+  background: #fff7d2;
+  box-shadow: 0 0 0 1px #795c35;
+}
 .clip:hover i:after,
 .clip.chosen i:after {
   content: '';

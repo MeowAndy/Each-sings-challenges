@@ -88,6 +88,42 @@ const Intervals = (() => {
     return seconds(light(erase(clips, from), to));
   }
 
-  return Object.freeze({ edit, move });
+  // Compute every preview from the row at pointer-down. Reversing a drag must
+  // restore any gap or neighboring cue that the pointer has already crossed.
+  function retimeLyric(clips, index, start, end, duration, mode = 'input') {
+    const cue = clips[index],
+      prev = clips[index - 1],
+      next = clips[index + 1];
+    if (!cue || (mode === 'input' && start < 0)) return null;
+    const left = ms(cue.a),
+      right = ms(cue.b);
+    let a = ms(start),
+      b = ms(end);
+    // Leave a usable sliver on a mouse drag. Exact entries may be shorter,
+    // and a pre-existing very short cue is never lengthened just to meet this guard.
+    const min = mode === 'input' ? 1 : 100;
+    const lo = prev ? Math.min(ms(prev.b), ms(prev.a) + min) : 0;
+    const hi = Math.min(ms(duration), next ? Math.max(ms(next.a), ms(next.b) - min) : Infinity);
+    const keep = Math.min(min, right - left);
+    if (mode === 'start') {
+      a = Math.max(lo, Math.min(a, right - keep));
+      b = right;
+    } else if (mode === 'end') {
+      a = left;
+      b = Math.min(hi, Math.max(b, left + keep));
+    } else if (mode === 'move') {
+      const length = right - left;
+      a = Math.max(lo, Math.min(a, hi - length));
+      b = a + length;
+    }
+    if (a < lo || b <= a || (b > hi && !(mode === 'start' && b === right))) return null;
+    // Roll a shared edge. A free edge first uses up its gap. A whole-cue move
+    // trims just the cue in its path and never stretches the one behind it.
+    const prevEnd = prev && (mode !== 'move' && ms(prev.b) === left ? a : Math.min(ms(prev.b), a)) / 1000;
+    const nextStart = next && (mode !== 'move' && ms(next.a) === right ? b : Math.max(ms(next.a), b)) / 1000;
+    return { a: a / 1000, b: b / 1000, prevEnd, nextStart };
+  }
+
+  return Object.freeze({ edit, move, retimeLyric });
 })();
 if (typeof module !== 'undefined') module.exports = Intervals;
