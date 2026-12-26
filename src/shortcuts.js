@@ -40,6 +40,7 @@
     [
       '时间轴',
       [
+        ['chooseGroup', '多人编辑', 'Ctrl+G'],
         ['split', '在播放头处分割', 'S'],
         ['drop', '删除选中区间', 'Delete', 'Backspace'],
         ['previous', '上一条轨道', 'Alt+ArrowUp'],
@@ -119,6 +120,12 @@
     if (!raw) return keys;
     try {
       const data = JSON.parse(raw);
+      // An earlier version may have already assigned the new default.
+      if (
+        data.chooseGroup === undefined &&
+        Object.values(data).some((v) => Array.isArray(v) && v.includes('Ctrl+G'))
+      )
+        keys.chooseGroup = ['', ''];
       const used = new Set();
       for (const { id } of commands) {
         const pair = data[id] ?? keys[id];

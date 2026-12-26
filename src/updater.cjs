@@ -9,18 +9,21 @@ function createUpdates(updater, { canRestart, sendProgress }) {
   updater.disableDifferentialDownload = false;
   updater.on('error', (e) => console.warn('更新服务', e?.message?.slice(0, 300)));
   updater.on('download-progress', ({ percent, bytesPerSecond }) => sendProgress({ percent, bytesPerSecond }));
-  let token = null,
+  updater.on('update-route', sendProgress);
+  let file = null,
+    authenticated = null,
+    token = null,
     phase = 'idle',
     available = null;
   async function check() {
-    if (phase === 'download' || phase === 'check') return { status: 'busy' };
+    if (!['idle', 'offered', 'ready'].includes(phase)) return { status: 'busy' };
     if (phase === 'ready') return available;
     phase = 'check';
     token = null;
     available = null;
     try {
       const result = await updater.checkForUpdates();
-      if (!result?.isUpdateAvailable) return { status: 'current' };
+      if (!result?.isUpdateAvailable) return { status: 'current', route: result?.updateInfo?.route };
       const { version, files, releaseNotes } = result.updateInfo;
       if (
         !/^\d+\.\d+\.\d+$/.test(version) ||
@@ -41,7 +44,13 @@ function createUpdates(updater, { canRestart, sendProgress }) {
               .trim()
               .slice(0, 600)
           : '';
-      available = { status: 'available', version, notes };
+      authenticated = result.updateInfo;
+      available = {
+        status: 'available',
+        version,
+        notes,
+        ...(authenticated.route ? { route: authenticated.route } : {}),
+      };
       token = result.cancellationToken;
       phase = 'offered';
       return available;
@@ -55,11 +64,13 @@ function createUpdates(updater, { canRestart, sendProgress }) {
   async function download() {
     if (phase === 'ready') return true;
     if (phase !== 'offered' || !token) throw Error('请先检查版本更新。');
+    if (!canRestart()) throw Error('请先保存当前工程或等待导出完成。');
     phase = 'download';
     try {
       const result = await updater.downloadUpdate(token);
       if (token.cancelled) return false;
       if (!result?.length) throw Error('更新包为空');
+      file = result[0];
       phase = 'ready';
       return true;
     } catch (e) {
@@ -77,6 +88,22 @@ function createUpdates(updater, { canRestart, sendProgress }) {
   function install() {
     if (phase !== 'ready') throw Error('更新包还未准备好。');
     if (!canRestart()) throw Error('工程尚未保存或正在导出，请保存后再试。');
+    phase = 'verifying';
+    return updater.verifyInstaller(file, authenticated).then(
+      () => {
+        phase = 'ready';
+        if (!canRestart()) throw Error('工程尚未保存或正在导出，请保存后再试。');
+        restart();
+      },
+      () => {
+        phase = 'idle';
+        file = null;
+        authenticated = null;
+        throw Error('安装包未通过完整性校验，请重新检查更新。');
+      }
+    );
+  }
+  function restart() {
     phase = 'installing';
     updater.quitAndInstall(true, true);
   }

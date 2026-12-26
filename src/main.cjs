@@ -255,9 +255,9 @@ let updates;
 function updateService() {
   if (!app.isPackaged) throw Error('仅安装版支持更新。');
   if (!updates) {
-    const { autoUpdater } = require('electron-updater');
+    const { createClient } = require('./update-client.cjs');
     const { createUpdates } = require('./updater.cjs');
-    updates = createUpdates(autoUpdater, {
+    updates = createUpdates(createClient(), {
       canRestart: () => !dirty && !job && !closing,
       sendProgress: (data) => {
         if (win && !win.isDestroyed()) win.webContents.send('updateProgress', data);

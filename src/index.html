@@ -14,6 +14,8 @@
     <link rel="stylesheet" href="shortcuts.css" />
     <script defer src="fonts.js"></script>
     <script defer src="shortcuts.js"></script>
+    <script defer src="intervals.js"></script>
+    <script defer src="group.js"></script>
     <script defer src="editor.js"></script>
   </head>
   <body>
@@ -25,7 +27,7 @@
       <nav>
         <button id="new">新建</button><button id="open">打开</button><button id="save">保存</button
         ><button id="saveAs">另存为</button><button id="template">存为模板</button>
-        <button id="keySettings">快捷键</button>
+        <button id="keySettings">快捷键</button><button id="checkTop">检查更新</button>
       </nav>
       <div class="grow"></div>
       <span id="dirty"></span><input id="project" maxlength="70" aria-label="工程名" title="修改工程名" />
@@ -64,7 +66,9 @@
         </div>
         <button id="split">在播放头处分割</button>
         <button id="mark">开始亮起</button>
-        <div class="tip">拖动空白处添加区间，拖边缘改起止，拖色块中间平移。</div>
+        <div class="tip">
+          左键拖出亮起段，拖边缘改起止。右键单击选整段，按住右键拖选一部分。勾选多条轨道可以一起编辑。
+        </div>
       </aside>
       <section id="viewer">
         <div id="viewerTop">
@@ -184,6 +188,12 @@
         <span id="time"></span><span id="end"></span>
         <div id="now"></div>
         <div class="grow"></div>
+        <button id="chooseGroup" title="按歌手与和声选择多条轨道">
+          <svg viewBox="0 0 24 24">
+            <circle cx="9" cy="7" r="3.5" />
+            <path d="M2 20v-2a7 6 0 0 1 14 0v2M16 4a3.5 3.5 0 0 1 0 7M18 13a6 6 0 0 1 4 5v2" /></svg
+          ><span id="groupCount">多人编辑</span>
+        </button>
         <button id="undo" title="撤销 (Ctrl+Z)">撤销</button
         ><button id="redo" title="重做 (Ctrl+Y)">重做</button><button id="clear">清空亮起区间</button>
         <div id="zoomBox">
@@ -192,6 +202,13 @@
             >+</span
           ><button id="fit">适配</button>
         </div>
+      </div>
+      <div id="rangeBar" hidden>
+        <b id="groupTitle"></b><span id="rangeTime"></span><span id="targetNames"></span>
+        <button id="useLyric" title="使用播放头所在的歌词时间">选中本句</button>
+        <button id="lightGroup" class="primary">同步亮起</button>
+        <button id="dimGroup">熄灭选段</button>
+        <button id="leaveGroup" title="退出多选与选区 (Esc)">退出 ×</button>
       </div>
       <div id="rail">
         <div id="heads">
@@ -213,6 +230,24 @@
       type="file"
       accept=".lrc,.txt"
     />
+    <dialog id="groupDlg">
+      <div class="row">
+        <h1>选择合唱成员</h1>
+        <button data-close>取消</button>
+      </div>
+      <p id="groupHint">勾选要一起编辑的歌手，和声可以单独选择。</p>
+      <div class="row">
+        <input type="search" id="groupFilter" placeholder="查找姓名或编号" aria-label="查找姓名或编号" />
+        <button id="pickAll">全选主唱</button><button id="pickNone">清空</button>
+      </div>
+      <div id="groupList"></div>
+      <div class="row">
+        <b id="picked"></b>
+        <div class="pair">
+          <button id="confirmGroup">仅选择</button><button id="applyGroup" class="primary">选择并亮起</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="fontDlg">
       <div class="row">
         <h1 id="fontTitle">字体库</h1>
@@ -298,6 +333,16 @@
         <h1>各唱各挑战 <span id="version"></span></h1>
         <button data-close>关闭</button>
       </div>
+      <section id="versionCheck" aria-label="软件更新">
+        <div class="row">
+          <h2>软件更新</h2>
+          <button id="updates" class="link">GitHub 发行页</button>
+          <button id="checkUpdates" class="primary">检查更新</button>
+        </div>
+        <div id="checkStatus" role="status">启动后自动检查新版本。</div>
+        <small id="checkDetails"></small>
+        <small id="checkPath">GitHub 直连失败后先试 GitHub 官方 API，再尝试第三方公共加速线路。</small>
+      </section>
       <h2>从一首歌开始</h2>
       <p>
         在“人物”顶部设置 0–100
@@ -308,6 +353,11 @@
         在歌手轨拖出亮起区间，拖两端调时间，拖中间平移。也可在播放时按两次标记键。和声小头像跟随主唱，画出紫色区间后独立亮起，清空和声轨恢复跟随。可在“画面”中调整过渡时间。点音频下的金色歌词区间改字，或导入
         LRC。
       </p>
+      <h2>多人同步</h2>
+      <p>
+        勾选姓名前的小方框，或点“多人编辑”查找歌手。在任一勾选轨的空白处左键拖一次，所有勾选的人一起亮起。右键单击色块或歌词选整段，右键横拖选一部分，跨行拖动可框选多人。点“同步亮起”或“熄灭选段”修改这段时间，按
+        Esc 退出。批量操作可一步撤销。
+      </p>
       <h2>保存与复用</h2>
       <p>
         工程包含图片、音频和时间轴。模板保留排版、背景、头像和姓名，清空音频、歌词和亮起区间。视频长度可手动调整，超出音频的部分静音。项目和音频只在本机处理。
@@ -317,21 +367,32 @@
         左上角“快捷键”可查询、修改及恢复按键。默认 Ctrl+Z 撤销，包括替换音频，Ctrl+Y
         重做。打开工程或新建后清空历史。
       </p>
-      <div class="row">
-        <button id="updates" class="link">GitHub 发行页</button
-        ><button id="checkUpdates" class="primary">检查更新</button>
-      </div>
     </dialog>
     <dialog id="error">
       <h1>操作未完成</h1>
       <p id="message"></p>
       <button data-close>知道了</button>
     </dialog>
-    <dialog id="updateDlg">
+    <dialog id="currentDlg" aria-labelledby="currentTitle" aria-describedby="currentText">
+      <h1 id="currentTitle">已是最新版本</h1>
+      <div id="currentVersion"></div>
+      <p id="currentText"></p>
+      <small id="currentDetails"></small>
+      <div class="row">
+        <button id="closeCurrent" data-close>知道了</button>
+        <button id="retryCheck" class="primary" hidden>重新检查</button>
+      </div>
+    </dialog>
+    <dialog id="updateDlg" aria-labelledby="updateTitle">
       <h1 id="updateTitle">发现新版本</h1>
+      <small id="updateRoute" role="status"></small>
       <p id="updateNotes"></p>
       <small id="updateTip">选择更新后，程序将下载并校验安装包，随后自动安装和重启。</small>
-      <progress id="updateBar" max="100" hidden></progress>
+      <progress id="updateBar" max="100" aria-label="更新下载进度" hidden></progress>
+      <small id="routeNotice"
+        >直连失败时先试 GitHub 官方
+        API，再尝试第三方公共加速线路。只请求公开更新文件，安装前校验安装包。</small
+      >
       <div class="row">
         <button id="later">稍后提醒</button><button class="primary" id="acceptUpdate">立即更新</button>
       </div>

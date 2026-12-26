@@ -1,0 +1,398 @@
+'use strict';
+
+// Multi-selection is UI state. The project still stores ordinary independent
+// clips, so a group operation is one undo step, including all affected lanes.
+const Group = (() => {
+  let rows = new Set(),
+    range = null,
+    anchor = null;
+  const singers = () => allRows().filter((i) => i !== count());
+  const targets = () => (rows.size ? [...rows] : row === count() ? [] : [row]);
+  function current() {
+    const c = range || selected();
+    if (!c || c.a >= p.duration) return null;
+    return { a: c.a, b: Math.min(p.duration, c.b) };
+  }
+  const label = (c) => fmt(c.a, 2) + ' – ' + fmt(c.b, 2);
+  function reset() {
+    rows.clear();
+    range = null;
+    anchor = null;
+  }
+  function snapshot() {
+    return { rows: [...rows], range: range && { ...range }, anchor };
+  }
+  function restore(state) {
+    rows = new Set(state.rows);
+    range = state.range;
+    anchor = state.anchor;
+  }
+  function focus(i) {
+    range = null;
+    if (i !== count() && !rows.has(i)) rows.clear();
+  }
+  function put(i, clips) {
+    if (isHarmony(i)) p.people[owner(i)].harmony.clips = clips;
+    else p.rows[i] = clips;
+  }
+  function overlays(ids, span, preview = false) {
+    $$('.timeBox').forEach((node) => node.remove());
+    if (!span) return;
+    for (const i of ids) {
+      const box = el('div', 'timeBox' + (preview ? ' previewOn' : ''));
+      box.style.left = (100 * span.a) / p.duration + '%';
+      box.style.width = (100 * (span.b - span.a)) / p.duration + '%';
+      $('lane' + i)?.append(box);
+    }
+  }
+  function render() {
+    if (range && range.a >= p.duration) range = null;
+    const ids = targets(),
+      c = current();
+    $('chooseGroup').disabled = !count();
+    $('groupCount').textContent = rows.size ? '已选 ' + rows.size + ' 轨' : '多人编辑';
+    $('chooseGroup').classList.toggle('picking', !!rows.size);
+    $('clear').textContent = rows.size ? '清空所选轨道' : '清空全部亮起';
+    $('clear').disabled = !count();
+    $('clear').title = rows.size ? '清空勾选轨道的整首歌亮起时间' : '清空所有歌手和和声的亮起时间，保留歌词';
+    $('rangeBar').hidden = !range && !rows.size;
+    $('groupTitle').textContent = rows.size ? '合唱 · ' + rows.size + ' 轨' : '时间选区';
+    $('rangeTime').textContent = c ? label(c) : '左键拖出亮起段，右键拖出选区';
+    $('targetNames').title = $('targetNames').textContent = ids.length
+      ? ids.map(display).join('、')
+      : '点击“多人编辑”选择歌手';
+    $('dimGroup').disabled = !c || !ids.length;
+    $('lightGroup').disabled = !c || !count();
+    $('lightGroup').textContent = ids.length ? '同步亮起' : '选择歌手并亮起';
+    for (const i of singers()) {
+      const h = $('head' + i);
+      if (!h) continue;
+      const box = h.querySelector('.batchCheck');
+      box.checked = rows.has(i);
+      box.setAttribute('aria-label', '一起编辑 ' + display(i));
+      h.classList.toggle('inGroup', rows.has(i));
+      $('lane' + i).classList.toggle('inGroup', rows.has(i));
+    }
+    if (range) {
+      $('kind').textContent = '时间选区';
+      $('a').value = c.a;
+      $('b').value = c.b;
+      $('measure').textContent = round(c.b - c.a) + ' s';
+      $('apply').textContent = '调整选区';
+      $('drop').textContent = '熄灭选段';
+      $('drop').disabled = !ids.length;
+    } else {
+      $('drop').textContent = grouped(row) ? '一起熄灭' : '删除这段';
+    }
+    overlays(row === count() ? [row, ...ids] : ids, range);
+  }
+  function toggle(i, extend = false, includeCurrent = false) {
+    if (i === count()) return;
+    const order = singers(),
+      base = anchor ?? row;
+    if (includeCurrent && !rows.size && row !== count() && i !== row) rows.add(row);
+    if (extend && order.includes(base)) {
+      const a = order.indexOf(base),
+        b = order.indexOf(i);
+      for (const id of order.slice(Math.min(a, b), Math.max(a, b) + 1)) rows.add(id);
+    } else if (rows.has(i)) rows.delete(i);
+    else rows.add(i);
+    anchor = i;
+    marker = null;
+    if (!range && rows.size && !rows.has(row) && row !== count()) {
+      selectRow(rows.has(i) ? i : [...rows][0]);
+    } else {
+      sync();
+      drawRows();
+      paint(true);
+    }
+  }
+  function decorate(head, i) {
+    const check = el('input', 'batchCheck');
+    check.type = 'checkbox';
+    check.title = '勾选一起编辑，Shift 连选';
+    check.onclick = (e) => {
+      e.stopPropagation();
+      check.blur();
+      toggle(i, e.shiftKey);
+    };
+    head.prepend(check);
+  }
+  function headClick(e, i) {
+    if (i !== count() && (e.ctrlKey || e.shiftKey)) toggle(i, e.shiftKey, true);
+    else selectRow(i);
+  }
+  function changed(span, mode, ids = targets(), seekStart = true, from = null) {
+    if (!ids.length) return open();
+    if (!span || span.b <= span.a) return;
+    const { a, b } = span;
+    const updates = ids.map((i) => {
+      const list = listFor(i);
+      const next = from ? Intervals.move(list, from.a, from.b, a, b) : Intervals.edit(list, a, b, mode);
+      return { i, list, next };
+    });
+    if (!updates.some(({ list, next }) => JSON.stringify(list) !== JSON.stringify(next))) {
+      note(mode === 'off' ? '选区内没有独立亮起段' : '选中轨道已亮起');
+      return;
+    }
+    if (seekStart) pause();
+    remember();
+    for (const { i, next } of updates) put(i, next);
+    marker = null;
+    const target = ids.includes(row) ? row : ids[0];
+    if (seekStart) seek(a);
+    choose(target, active(target, a));
+    range = { a, b };
+    render();
+    if (seekStart) {
+      revealRow(target);
+      followPlayhead();
+    }
+  }
+  function selectSpan(i, c, ids) {
+    const oldRows = new Set(rows);
+    choose(i, null);
+    rows = ids ? new Set(ids) : oldRows;
+    range = c;
+    render();
+    paint();
+  }
+  function beginRight(e, i, c, x) {
+    const saved = snapshot();
+    const a = snap(x);
+    const chosen = c ? { a: c.a, b: Math.min(c.b, p.duration) } : null;
+    const prev = { row, idx, person, selectedLayer, t };
+    // Keep the timeline in place until pointer-up, even when a previous
+    // selection is showing its toolbar and the next drag crosses lanes.
+    drag = { id: e.pointerId, type: 'range', x: a, left: e.clientX, startRow: i, chosen, saved, prev };
+    seek(a);
+  }
+  function rightMove(g, e, x) {
+    if (!g.moved && Math.abs(e.clientX - g.left) < 2) return;
+    const end = snap(x);
+    if (Math.abs(end - g.x) < 0.0009) return;
+    g.moved = true;
+    g.chosen = { a: Math.min(g.x, end), b: Math.max(g.x, end) };
+    const lane = document.elementFromPoint(e.clientX, e.clientY)?.closest('.lane');
+    const last = lane ? Number(lane.dataset.row) : g.startRow;
+    g.ids = null;
+    if (last !== g.startRow && last !== count() && g.startRow !== count()) {
+      const seq = singers(),
+        m = seq.indexOf(g.startRow),
+        n = seq.indexOf(last);
+      g.ids = seq.slice(Math.min(m, n), Math.max(m, n) + 1);
+    }
+    const ids = rows.has(g.startRow) || g.startRow === count() ? [...rows] : [];
+    if (!ids.length || g.startRow === count()) ids.push(g.startRow);
+    overlays(g.ids || ids, g.chosen);
+    $('a').value = g.chosen.a;
+    $('b').value = g.chosen.b;
+    $('measure').textContent = round(g.chosen.b - g.chosen.a) + ' s';
+    seek(end);
+  }
+  function endRight(g) {
+    if (g.chosen) {
+      const keep = g.startRow === count() || rows.has(g.startRow);
+      selectSpan(g.startRow, g.chosen, g.ids || (keep ? null : []));
+      if (g.moved) seek(g.chosen.a);
+    } else {
+      choose(g.startRow, null);
+      note('按住右键横向拖动，选择时间范围。');
+    }
+  }
+  function grouped(i) {
+    return rows.size > 1 && rows.has(i);
+  }
+  function splitTargets(v) {
+    if (range && (v <= range.a || v >= range.b)) return [];
+    if (range || grouped(row))
+      return targets().filter((i) => {
+        const c = active(i, v);
+        return c && v > c.a;
+      });
+    const c = selected();
+    return c && v > c.a && v < c.b ? [row] : [];
+  }
+  function clearTracks() {
+    const ids = rows.size ? [...rows] : singers();
+    if (!ids.some((i) => listFor(i).length)) return note('这些轨道还没有亮起区间。');
+    if (
+      (range || rows.size) &&
+      !confirm(
+        '清空' +
+          (rows.size ? '所选 ' + ids.length + ' 条轨道' : '所有轨道') +
+          '整首歌的亮起时间？仅需修改选区时，请用“熄灭选段”。'
+      )
+    )
+      return;
+    pause();
+    remember();
+    marker = null;
+    for (const i of ids) listFor(i).length = 0;
+    choose(ids.includes(row) ? row : ids[0], null);
+    note('已清空亮起区间，歌词保留。可撤销。');
+  }
+  function preview(g, a, b) {
+    g.moved = true;
+    g.span = { a: round(a), b: round(b) };
+    overlays(targets(), g.span, true);
+    $('a').value = g.span.a;
+    $('b').value = g.span.b;
+    $('measure').textContent = round(b - a) + ' s';
+    $('rangeTime').textContent = label(g.span);
+  }
+  function finish(g) {
+    if (!g.span) return;
+    const previous = g.type === 'new' ? null : { a: g.a, b: g.b };
+    changed(g.span, 'on', targets(), true, previous);
+    drawRows();
+    sync();
+    paint(true);
+  }
+  function adjust(a, b) {
+    if (range) {
+      range = { a, b };
+      render();
+      return true;
+    }
+    if (!grouped(row)) return false;
+    changed({ a, b }, 'on', targets(), true, selected() || null);
+    return true;
+  }
+  function drop() {
+    if (!range && !grouped(row)) return false;
+    if (current() && targets().length) changed(current(), 'off');
+    return true;
+  }
+  function leave() {
+    if (range) idx = -1;
+    reset();
+    marker = null;
+    sync();
+    drawRows();
+    paint(true);
+  }
+  function open() {
+    const c = current(),
+      list = $('groupList'),
+      group = $('groupDlg');
+    $('groupFilter').value = '';
+    $('groupHint').textContent = c
+      ? '选中时段 ' + label(c) + '。可直接同步亮起，原本亮着的部分会合并。'
+      : '勾选歌手后，在任意勾选轨道上画一次，即可同时亮起。';
+    list.replaceChildren();
+    for (const i of singers()) {
+      const item = el('label'),
+        box = el('input'),
+        img = el('img'),
+        title = el('span'),
+        detail = el('small');
+      const h = isHarmony(i),
+        u = p.people[owner(i)];
+      box.type = 'checkbox';
+      box.value = i;
+      box.checked = rows.size ? rows.has(i) : row === i;
+      img.src = h ? u.harmony.art : u.art;
+      img.alt = '';
+      title.textContent = display(i);
+      detail.textContent = h ? '和声 · ' + display(owner(i)) : '主唱 ' + slot(i);
+      title.append(detail);
+      item.append(box, img, title);
+      list.append(item);
+    }
+    const checks = $$('#groupList input');
+    const read = () => checks.filter((x) => x.checked).map((x) => +x.value);
+    function update() {
+      const n = read().length;
+      $('picked').textContent = '已选 ' + n + ' 条轨道';
+      $('applyGroup').disabled = !n || !c;
+      $('confirmGroup').textContent = n ? '仅选择' : '退出多选';
+    }
+    list.onchange = update;
+    $('groupFilter').oninput = (e) => {
+      for (const item of list.children)
+        item.hidden = !item.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase());
+    };
+    $('pickAll').onclick = () => {
+      for (const x of checks) x.checked = !isHarmony(+x.value);
+      update();
+    };
+    $('pickNone').onclick = () => {
+      for (const x of checks) x.checked = false;
+      update();
+    };
+    function done(apply) {
+      group.close();
+      const ids = read();
+      if (!ids.length) return leave();
+      rows = new Set(ids);
+      marker = null;
+      anchor = ids.at(-1);
+      if (apply) {
+        changed(c, 'on', ids);
+        render();
+      } else if (range) {
+        sync();
+        drawRows();
+        paint(true);
+      } else selectRow(rows.has(row) ? row : ids[0]);
+    }
+    $('confirmGroup').onclick = () => done(false);
+    $('applyGroup').onclick = () => done(true);
+    update();
+    group.showModal();
+  }
+  function init() {
+    $('chooseGroup').onclick = open;
+    $('lightGroup').onclick = () => changed(current(), 'on');
+    $('dimGroup').onclick = () => changed(current(), 'off');
+    $('leaveGroup').onclick = leave;
+    $('useLyric').onclick = () => {
+      const c = active(count());
+      if (!c) return note('播放头处没有歌词。也可以直接右键单击金色歌词段。');
+      selectSpan(row, { a: c.a, b: Math.min(c.b, p.duration) });
+    };
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (
+          e.key === 'Escape' &&
+          !drag &&
+          !working &&
+          !focusItem &&
+          !hasDialog() &&
+          (rows.size || range) &&
+          !e.isComposing
+        ) {
+          e.preventDefault();
+          leave();
+        }
+      },
+      true
+    );
+  }
+  return {
+    reset,
+    snapshot,
+    restore,
+    focus,
+    init,
+    render,
+    decorate,
+    headClick,
+    beginRight,
+    rightMove,
+    endRight,
+    grouped,
+    clearTracks,
+    splitTargets,
+    preview,
+    finish,
+    adjust,
+    drop,
+    changed,
+    hasRange: () => !!range,
+    ids: targets,
+    current,
+  };
+})();

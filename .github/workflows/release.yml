@@ -24,8 +24,6 @@ jobs:
     outputs:
       eligible: ${{ steps.guard.outputs.eligible }}
       version: ${{ steps.guard.outputs.version }}
-      assets: ${{ steps.setup.outputs.assets }}
-      notes: ${{ steps.setup.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,12 +86,95 @@ jobs:
         if: steps.guard.outputs.eligible == 'true'
         run: npm run dist
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.guard.outputs.eligible == 'true'
+        with:
+          name: windows-build
+          path: |
+            dist/Each-Sings-Challenges-Setup-${{ steps.guard.outputs.version }}-x64.exe
+            dist/Each-Sings-Challenges-Setup-${{ steps.guard.outputs.version }}-x64.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # 使用干净的独立 runner。签名任务不安装依赖、不执行仓库代码，也无发布权限。
+  sign:
+    needs: build
+    if: needs.build.outputs.eligible == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      assets: ${{ steps.setup.outputs.assets }}
+      notes: ${{ steps.setup.outputs.notes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/update-public.pem
+            /docs/releases/${{ needs.build.outputs.version }}.md
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-build
+          path: dist
+
+      - name: 使用 Ed25519 签署更新清单，核对客户端内置公钥
+        shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          ESC_UPDATE_ED25519_V1: ${{ secrets.ESC_UPDATE_ED25519_V1 }}
+        run: |
+          exec node --no-addons --input-type=commonjs - <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const file = 'dist/latest.yml';
+          const version = process.env.VERSION;
+          const read = p => fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+          const manifest = read(file);
+          if (!manifest.startsWith('version: ' + version + '\n') ||
+              /^(?:escChunks:|releaseNotes:|# esc-signature-)/m.test(manifest) || !manifest.endsWith('\n')) {
+            throw Error('更新清单格式或版本号不符合预期。');
+          }
+          const source = 'docs/releases/' + version + '.md';
+          const text = (fs.existsSync(source) ? read(source) : '')
+            .replace(/^ *(?:#{1,6}|[-*+]) +/gm, '')
+            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+            .replace(/\*\*|\x60/g, '').replace(/\s+/g, ' ').trim();
+          const notes = Array.from(text || '各唱各挑战 v' + version + ' 已发布。').slice(0, 600).join('');
+          // 每个 4 MiB 分块可独立校验，切换下载线路时只保留已经核实的数据。
+          const setup = fs.readFileSync('dist/Each-Sings-Challenges-Setup-' + version + '-x64.exe');
+          const chunks = [], chunkSize = 4 * 1024 * 1024;
+          for (let start = 0; start < setup.length; start += chunkSize) {
+            const part = setup.subarray(start, start + chunkSize);
+            chunks.push(crypto.createHash('sha256').update(part).digest('base64'));
+          }
+          const body = Buffer.from(manifest + 'escChunks: ' + JSON.stringify(chunks) + '\n' +
+            'releaseNotes: ' + JSON.stringify(notes) + '\n', 'utf8');
+          const secret = process.env.ESC_UPDATE_ED25519_V1;
+          if (!secret) throw Error('缺少更新签名密钥，停止发布。');
+          const privateKey = crypto.createPrivateKey({
+            key: Buffer.from(secret, 'base64'), format: 'der', type: 'pkcs8'
+          });
+          const publicKey = crypto.createPublicKey(read('src/update-public.pem'));
+          if (privateKey.asymmetricKeyType !== 'ed25519' || publicKey.asymmetricKeyType !== 'ed25519') {
+            throw Error('签名密钥类型错误，停止发布。');
+          }
+          const signature = crypto.sign(null, body, privateKey);
+          if (!crypto.verify(null, body, publicKey, signature)) throw Error('签名与客户端公钥不匹配，停止发布。');
+          // 旧版更新器可继续按标准 YAML 读取，1.1.1 起先核验签名行之前的完整字节。
+          const trailer = Buffer.from('# esc-signature-v1 ' + signature.toString('base64') + '\n');
+          fs.writeFileSync(file, Buffer.concat([body, trailer]));
+          NODE
+
       - name: 核对安装程序、更新清单和差分数据，准备中文发布说明
         id: setup
-        if: steps.guard.outputs.eligible == 'true'
         shell: python
         env:
-          VERSION: ${{ steps.guard.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           import base64, gzip, hashlib, json, os, re
           from pathlib import Path
@@ -115,6 +196,11 @@ jobs:
           with setup.open("rb") as f:
               checksum = base64.b64encode(hashlib.file_digest(f, "sha512").digest()).decode()
           manifest = latest.read_text(encoding="utf-8-sig")
+          with setup.open("rb") as f:
+              chunks = [base64.b64encode(hashlib.sha256(part).digest()).decode()
+                        for part in iter(lambda: f.read(4 * 1024 * 1024), b"")]
+          if re.findall(r"^escChunks: (.+)$", manifest, re.M) != [json.dumps(chunks, separators=(",", ":"))]:
+              raise SystemExit("更新清单中的分块校验值与安装包不一致。")
           for key, expected in [
               ("version", [version]), ("path", [setup.name]), ("- url", [setup.name]),
               ("size", [str(size)]), ("sha512", [checksum, checksum])
@@ -141,19 +227,18 @@ jobs:
               print("notes=" + base64.b64encode(notes.encode()).decode(), file=out)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.guard.outputs.eligible == 'true'
         with:
           name: windows-update
           path: |
-            dist/Each-Sings-Challenges-Setup-${{ steps.guard.outputs.version }}-x64.exe
-            dist/Each-Sings-Challenges-Setup-${{ steps.guard.outputs.version }}-x64.exe.blockmap
+            dist/Each-Sings-Challenges-Setup-${{ needs.build.outputs.version }}-x64.exe
+            dist/Each-Sings-Challenges-Setup-${{ needs.build.outputs.version }}-x64.exe.blockmap
             dist/latest.yml
           if-no-files-found: error
           retention-days: 2
           compression-level: 0
 
   publish:
-    needs: build
+    needs: [build, sign]
     if: needs.build.outputs.eligible == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -181,8 +266,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.guard.outputs.version }}
-          EXPECTED: ${{ needs.build.outputs.assets }}
-          NOTES_BASE64: ${{ needs.build.outputs.notes }}
+          EXPECTED: ${{ needs.sign.outputs.assets }}
+          NOTES_BASE64: ${{ needs.sign.outputs.notes }}
         run: |
           import base64, hashlib, json, os, subprocess, time
           from pathlib import Path

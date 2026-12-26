@@ -16,6 +16,7 @@ vendor/*.exe
 Thumbs.db
 *.pfx
 *.pem
+!src/update-public.pem
 *.key
 *.bak
 

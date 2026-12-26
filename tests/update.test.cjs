@@ -25,6 +25,10 @@ function stub() {
     api.emit('download-progress', { percent: 51 });
     return ['installer'];
   };
+  api.verifyInstaller = async (file, manifest) => {
+    assert.equal(file, 'installer');
+    assert.equal(manifest, info);
+  };
   api.quitAndInstall = (...args) => logs.push(args);
   const ctrl = createUpdates(api, { canRestart: () => !editable, sendProgress: (r) => logs.push(r.percent) });
   return { ctrl, logs, api, info, tok, block: (v) => (editable = v) };
@@ -50,9 +54,21 @@ test('update publishes progress and installs silently with restart only after ed
   block(true);
   assert.throws(() => ctrl.install());
   block(false);
-  ctrl.install();
+  await ctrl.install();
   assert.deepEqual(logs, ['download', 51, [true, true]]);
   assert.throws(() => ctrl.install());
+});
+test('a changed installer is rejected before restarting, and a fresh check is required', async () => {
+  const { api, ctrl, logs } = stub();
+  api.verifyInstaller = async () => {
+    throw Error('installer changed');
+  };
+  await ctrl.check();
+  await ctrl.download();
+  await assert.rejects(ctrl.install(), /完整性校验/);
+  assert.throws(() => ctrl.install());
+  await assert.rejects(ctrl.download());
+  assert.deepEqual(logs, ['download', 51]);
 });
 test('no release, invalid metadata, or offline GitHub never triggers installation', async () => {
   const { api, ctrl, info, logs } = stub();

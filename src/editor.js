@@ -111,6 +111,7 @@ function snapshot(project = Model.copy(p)) {
     row,
     idx,
     selectedLayer,
+    group: Group.snapshot(),
     panel: document.querySelector('[data-tab].active')?.dataset.tab || 'people',
   };
 }
@@ -161,6 +162,7 @@ async function undo(redo = false) {
       bytes = state.bytes;
     }
     p = state.project;
+    Group.restore(state.group);
     ({ person, row, idx, selectedLayer } = state);
     t = clamp(state.t, 0, p.duration);
     if (!listFor(row)) row = person;
@@ -179,6 +181,7 @@ function tab(id) {
 }
 function choose(i, c) {
   if (!listFor(i)) return;
+  Group.focus(i);
   if (i !== row) marker = null;
   row = i;
   idx = listFor(i).indexOf(c);
@@ -317,6 +320,7 @@ async function roster(change, index, harmony = false) {
     await Stage.prepare(q);
     remember();
     p = q;
+    Group.reset();
     person = clamp(index, 0, Math.max(0, count() - 1));
     row = person;
     idx = -1;
@@ -536,8 +540,9 @@ function buildTracks() {
       } else head.className = 'harmonyHead';
       head.innerHTML = '<span class="slot"></span><img alt=""><b></b><span class="lamp"></span>';
       head.firstChild.textContent = isHarmony(i) ? '和' : slot(i);
+      Group.decorate(head, i);
     }
-    head.onclick = () => selectRow(i);
+    head.onclick = (e) => Group.headClick(e, i);
     $('heads').append(head);
     const lane = el('div', i === count() ? 'lane lyr' : isHarmony(i) ? 'lane harmonyLane' : 'lane');
     lane.id = 'lane' + i;
@@ -629,6 +634,7 @@ function sync() {
     : '导入歌曲后自动匹配时长，也可手动修改。';
   $('follow').disabled = !media;
   for (const f of bindings) f();
+  Group.render();
   historyButtons();
 }
 $$('[data-tab]').forEach(
@@ -694,7 +700,7 @@ function paint(force = false) {
   $('time').textContent = fmt(t, 2);
   $('end').textContent = '/ ' + fmt(p.duration, 1);
   $('cursor').style.left = (t / p.duration) * 100 + '%';
-  $('split').disabled = !(selected() && t - selected().a >= 0.001 && selected().b - t >= 0.001);
+  $('split').disabled = !Group.splitTargets(round(t)).length;
   const order = allRows(),
     indices = order.map((i) => listFor(i).findIndex((c) => t >= c.a && t < c.b));
   const key = indices.join(',');
@@ -803,6 +809,7 @@ function drawRows() {
       lane.append(node);
     });
   });
+  Group.render();
 }
 function ruler() {
   const w = $('tracks').clientWidth,
@@ -858,6 +865,7 @@ function sortRow() {
   listFor(row).sort((a, b) => a.a - b.a);
 }
 function deleteClip() {
+  if (Group.drop()) return;
   if (!selected()) return;
   pause();
   remember();
@@ -869,6 +877,7 @@ action('apply', () => {
     b = round(+$('b').value);
   if (!$('a').value || !$('b').value || a < 0 || b > p.duration || b <= a)
     return note('请输入有效起止时间，结束不能超过 ' + p.duration + ' 秒。');
+  if (Group.adjust(a, b)) return;
   if (listFor(row).some((v, j) => idx !== j && a < v.b && b > v.a))
     return note('同一条轨道的时间不能重叠，请先移动相邻区间。');
   pause();
@@ -883,27 +892,24 @@ action('apply', () => {
   chooseAt(row, c);
 });
 action('split', () => {
-  const c = selected(),
-    v = round(t);
-  if (!c || v <= c.a || v >= c.b) return;
+  const v = round(t),
+    ids = Group.splitTargets(v);
+  if (!ids.length) return;
   pause();
   remember();
-  const next = { ...c, a: v };
-  c.b = v;
-  listFor(row).splice(idx + 1, 0, next);
-  chooseAt(row, next);
+  for (const i of ids) {
+    const clips = listFor(i),
+      c = active(i, v);
+    clips.splice(clips.indexOf(c) + 1, 0, { ...c, a: v });
+    c.b = v;
+  }
+  const target = ids.includes(row) ? row : ids[0];
+  chooseAt(target, active(target, v));
 });
 action('drop', deleteClip);
 action('undo', () => undo());
 action('redo', () => undo(true));
-action('clear', () => {
-  pause();
-  remember();
-  marker = null;
-  for (const i of allRows()) if (i !== count()) listFor(i).length = 0;
-  choose(person, null);
-  note('已清空所有亮起区间，歌词保留。可撤销。');
-});
+action('clear', Group.clearTracks);
 function markStatus() {
   const button = $('mark');
   button.hidden = row === count();
@@ -924,6 +930,7 @@ function mark() {
   marker = null;
   markStatus();
   if (b - a < 0.001) return note('已取消标记');
+  if (Group.grouped(row)) return Group.changed({ a, b }, 'on', Group.ids(), false);
   const clips = listFor(row);
   remember();
   for (let i = clips.length - 1; i >= 0; i--) {
@@ -948,13 +955,15 @@ action('home', () => {
   followPlayhead();
 });
 const tracks = $('tracks');
+Group.init();
+tracks.oncontextmenu = (e) => e.preventDefault();
 function xTime(e) {
   const r = tracks.getBoundingClientRect();
   return clamp(((e.clientX - r.left) * p.duration) / r.width, 0, p.duration);
 }
 const snap = (v) => clamp(round(Math.round(v * 100) / 100), 0, p.duration);
 tracks.onpointerdown = (e) => {
-  if (e.button !== 0 || drag || working) return;
+  if (![0, 2].includes(e.button) || drag || working) return;
   e.preventDefault();
   document.activeElement?.blur();
   pause();
@@ -969,6 +978,10 @@ tracks.onpointerdown = (e) => {
   }
   const i = +lane.dataset.row,
     c = listFor(i)[Number(block?.dataset.idx)];
+  if (e.button === 2) {
+    Group.beginRight(e, i, c, x);
+    return;
+  }
   const type = !c ? 'new' : e.target.matches('.start') ? 'start' : e.target.matches('.end') ? 'end' : 'move';
   const a = c?.a ?? snap(x),
     b = c?.b ?? a;
@@ -983,6 +996,7 @@ tracks.onpointermove = (e) => {
   if (!drag || drag.id !== e.pointerId) return;
   const g = drag,
     x = xTime(e);
+  if (g.type === 'range') return Group.rightMove(g, e, x);
   if (g.type === 'seek') {
     seek(snap(x));
     return;
@@ -992,6 +1006,15 @@ tracks.onpointermove = (e) => {
   let a = g.a,
     b = g.b;
   if (g.type === 'new') {
+    if (Group.grouped(row)) {
+      a = Math.min(g.a, y);
+      b = Math.max(g.a, y);
+      if (b > a) {
+        Group.preview(g, a, b);
+        seek(a);
+      }
+      return;
+    }
     a = clamp(Math.min(g.a, y), g.lo, g.hi);
     b = clamp(Math.max(g.a, y), g.lo, g.hi);
     if (b - a < 0.001) return;
@@ -1008,6 +1031,11 @@ tracks.onpointermove = (e) => {
     a = clamp(snap(g.a + x - g.x), g.lo, g.hi - width);
     b = a + width;
   }
+  if (Group.grouped(row)) {
+    Group.preview(g, a, b);
+    seek(g.type === 'end' ? b - 0.001 : a);
+    return;
+  }
   g.moved = true;
   Object.assign(g.c, { a: round(a), b: round(b) });
   sortRow();
@@ -1023,6 +1051,8 @@ tracks.onpointerup = (e) => {
   const g = drag;
   drag = null;
   if (g.type === 'seek') return;
+  if (g.type === 'range') return Group.endRight(g);
+  if (g.span) return Group.finish(g);
   if (g.moved && g.c) {
     remember(g.old);
     seek(g.c.a);
@@ -1033,6 +1063,12 @@ tracks.onpointerup = (e) => {
   }
 };
 tracks.onpointercancel = () => {
+  if (drag?.type === 'range') {
+    Group.restore(drag.saved);
+    ({ row, idx, person, selectedLayer, t } = drag.prev);
+    tab(row === count() ? 'lyrics' : 'people');
+    refreshAll();
+  }
   if (drag?.old) {
     p = drag.old;
     idx = -1;
@@ -1041,7 +1077,7 @@ tracks.onpointercancel = () => {
   drag = null;
 };
 tracks.onlostpointercapture = () => {
-  drag = null;
+  if (drag) tracks.onpointercancel();
 };
 $('zoom').oninput = () => {
   tracks.style.width = +$('zoom').value * 100 + '%';
@@ -1205,6 +1241,7 @@ function setDuration(value) {
   if (x === p.duration) return;
   pause();
   remember();
+  Group.reset();
   p.duration = x;
   seek(Math.min(x, t));
   if (selected()?.a >= x) idx = -1;
@@ -1241,6 +1278,7 @@ async function updateArt(next) {
   const changed = next.people.length !== count();
   p = next;
   if (changed) {
+    Group.reset();
     selectedLayer = 'avatars';
     marker = null;
     row = person = 0;
@@ -1324,6 +1362,7 @@ async function replaceProject(q, data, sound, changed = false, preserveHistory =
   media = sound;
   bytes = data;
   p = q;
+  Group.reset();
   t = 0;
   idx = -1;
   row = person = 0;
@@ -1558,21 +1597,66 @@ new ResizeObserver(() => {
   ready = true;
   tab('people');
   refreshAll();
-  setTimeout(() => checkNewVersion(false).catch(() => {}), 1400);
+  if (!checkingVersion && !lastVersionCheck) scheduleVersionCheck(1400);
 })().catch(fail);
 
 let checkingVersion = false,
-  updating = false;
+  updating = false,
+  versionCheckTimer,
+  lastVersionCheck = '',
+  updateRoute = '';
 const updateDialog = $('updateDlg');
+const checkButtons = [$('checkTop'), $('checkUpdates')];
+function setChecking(active) {
+  checkingVersion = active;
+  for (const button of checkButtons) {
+    button.disabled = active;
+    button.textContent = active ? '正在检查…' : '检查更新';
+  }
+}
+function scheduleVersionCheck(delay, retry = false) {
+  clearTimeout(versionCheckTimer);
+  versionCheckTimer = setTimeout(() => checkNewVersion(false, retry).catch(fail), delay);
+}
+function checkStatus(state, message, route = '') {
+  $('checkStatus').dataset.state = state;
+  $('checkStatus').textContent = message;
+  $('checkDetails').textContent =
+    state === 'checking'
+      ? route || '正在连接 GitHub…'
+      : ['上次检查 ' + lastVersionCheck, route].filter(Boolean).join('  ·  ');
+}
+async function waitForUpdateDialog() {
+  if ($('guide').open) $('guide').close();
+  while (!ready || hasDialog() || working || drag || focusItem)
+    await new Promise((resolve) => setTimeout(resolve, 500));
+}
+async function showCheckResult() {
+  await waitForUpdateDialog();
+  const state = $('checkStatus').dataset.state;
+  const retry = state === 'unavailable';
+  $('currentDlg').dataset.state = state;
+  $('currentTitle').textContent = retry ? '无法检查更新' : state === 'current' ? '已是最新版本' : '开发版';
+  $('currentVersion').textContent = '各唱各挑战 ' + $('version').textContent;
+  $('currentText').textContent =
+    state === 'current' ? '没有需要下载的更新。下次启动时会自动检查。' : $('checkStatus').textContent;
+  $('currentDetails').textContent = $('checkDetails').textContent;
+  $('retryCheck').hidden = !retry;
+  $('closeCurrent').textContent = retry ? '关闭' : '知道了';
+  $('closeCurrent').classList.toggle('primary', !retry);
+  $('currentDlg').showModal();
+}
 function showUpdateInfo(result) {
+  updateRoute = result.route || '';
   $('updateTitle').textContent = '发现新版本 v' + result.version;
+  $('updateRoute').textContent = updateRoute ? '版本来源 · ' + updateRoute : '';
   $('updateNotes').textContent = result.notes || '新版已发布。确认后软件将自动完成下载和安装。';
   $('updateTip').textContent =
     '当前版本 ' +
     $('version').textContent +
     '。' +
     (dirty ? '更新前请先保存工程。' : '') +
-    '同意后将下载并校验更新，随后自动安装和重启。';
+    '确认后自动下载、安装并重启。';
   $('later').textContent = '稍后提醒';
   $('later').disabled = false;
   $('acceptUpdate').hidden = false;
@@ -1580,37 +1664,70 @@ function showUpdateInfo(result) {
   $('updateBar').hidden = true;
   updateDialog.showModal();
 }
-async function checkNewVersion(manual) {
-  if (checkingVersion || updating) return;
-  checkingVersion = true;
-  $('checkUpdates').disabled = true;
-  $('checkUpdates').textContent = '正在检查…';
+async function checkNewVersion(manual, retry = false) {
+  if (checkingVersion || updating || updateDialog.open || $('currentDlg').open) return;
+  clearTimeout(versionCheckTimer);
+  setChecking(true);
+  checkStatus('checking', retry ? '正在重新检查更新…' : '正在检查更新…');
   try {
-    const r = await desktop.checkUpdates();
+    let r;
+    try {
+      r = await desktop.checkUpdates();
+    } catch {
+      r = { status: 'unavailable' };
+    }
+    lastVersionCheck = new Date().toLocaleTimeString('zh-CN', { hour12: false });
     if (r.status === 'available') {
-      if (manual) $('guide').close();
-      while (!ready || hasDialog() || working || drag || focusItem)
-        await new Promise((resolve) => setTimeout(resolve, 500));
+      checkStatus('available', '发现新版本 v' + r.version, r.route);
+      await waitForUpdateDialog();
       pause();
       showUpdateInfo(r);
-    } else if (manual) {
-      $('guide').close();
-      if (r.status === 'current') note('当前已是最新正式版 ' + $('version').textContent);
-      else if (r.status === 'development') note('开发版不检查更新。请使用 Setup 安装软件。');
-      else note('暂时无法检查版本，请检查网络后重试。');
+      return;
+    } else if (r.status === 'current') {
+      checkStatus('current', '已是最新版本 ' + $('version').textContent, r.route);
+    } else if (r.status === 'development') {
+      checkStatus('development', '开发版不检查更新。请使用 Setup 安装软件。');
+    } else {
+      // A manual check supersedes a pending automatic retry. Choosing “later”
+      // never schedules an unsolicited second prompt in the same session.
+      const willRetry = !manual && !retry && r.status === 'unavailable';
+      const message = willRetry
+        ? '暂时无法检查更新，30 秒后自动重试。'
+        : '未能检查更新，可以继续编辑。请检查网络后重试。';
+      checkStatus('unavailable', message, r.route);
+      if (willRetry) scheduleVersionCheck(30000, true);
+      if (!manual && !hasDialog() && !working) note(message);
     }
+    if (manual) await showCheckResult();
   } finally {
-    checkingVersion = false;
-    $('checkUpdates').disabled = false;
-    $('checkUpdates').textContent = '检查更新';
+    setChecking(false);
   }
 }
-action('checkUpdates', () => checkNewVersion(true));
-desktop.updateProgress(({ percent, bytesPerSecond }) => {
+for (const button of checkButtons) action(button.id, () => checkNewVersion(true));
+action('retryCheck', () => {
+  $('currentDlg').close();
+  return checkNewVersion(true);
+});
+desktop.updateProgress(({ route, switching, percent, bytesPerSecond }) => {
+  if (checkingVersion && route) {
+    checkStatus('checking', '正在检查更新…', (switching ? '正在切换到 ' : '') + route);
+    return;
+  }
   if (!updating || $('later').disabled) return;
-  $('updateBar').value = Math.min(100, Math.max(0, percent));
-  $('updateTip').textContent =
-    '下载进度 ' + Math.floor(percent) + '%　' + (bytesPerSecond / 1048576).toFixed(1) + ' MB/s';
+  if (route) updateRoute = route;
+  $('updateRoute').textContent = updateRoute ? '下载线路 · ' + updateRoute : '自动选择下载线路';
+  if (switching || !Number.isFinite(percent)) {
+    $('updateBar').removeAttribute('value');
+    $('updateTip').textContent = switching ? '正在切换下载线路…' : '正在连接下载线路…';
+    return;
+  }
+  const progress = clamp(percent, 0, 100);
+  const speed =
+    Number.isFinite(bytesPerSecond) && bytesPerSecond > 0
+      ? '　' + (bytesPerSecond / 1048576).toFixed(1) + ' MB/s'
+      : '';
+  $('updateBar').value = progress;
+  $('updateTip').textContent = '下载进度 ' + Math.floor(progress) + '%' + speed;
 });
 updateDialog.oncancel = (e) => {
   if (updating) e.preventDefault();
@@ -1628,20 +1745,23 @@ action('acceptUpdate', async () => {
   if (working || updating) return;
   if (dirty) {
     await guard(() => save(false, false));
-    if (dirty) return;
+    if (dirty || !updateDialog.open) return;
   }
   working = true;
   updating = true;
   $('acceptUpdate').hidden = true;
   $('later').textContent = '取消下载';
   $('updateTitle').textContent = '正在下载更新';
-  $('updateTip').textContent = '正在连接 GitHub 并准备更新，请稍候。';
+  updateRoute = '';
+  $('updateRoute').textContent = '自动选择下载线路';
+  $('updateTip').textContent = '正在连接下载线路…';
   $('updateBar').removeAttribute('value');
   $('updateBar').hidden = false;
   try {
     const done = await desktop.downloadUpdate();
     if (!done) {
       updateDialog.close();
+      checkStatus('available', '已取消下载，可再次检查更新。', updateRoute);
       note('已取消更新。下次启动时将重新检查。');
       return;
     }
@@ -1658,6 +1778,7 @@ action('acceptUpdate', async () => {
     }, 9000);
   } catch (e) {
     updateDialog.close();
+    checkStatus('unavailable', '未能完成更新。请重新检查更新。', updateRoute);
     throw e;
   } finally {
     working = false;
