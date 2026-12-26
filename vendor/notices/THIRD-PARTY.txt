@@ -1,0 +1,28 @@
+Each Sings Challenges · 各唱各挑战
+Third-party notices / 第三方组件
+
+Electron 45.8.2 (Electron contributors)
+  MIT, see Electron-MIT.txt.
+  https://github.com/electron/electron/tree/v45.8.2
+  See LICENSES.chromium.html in the application directory for Chromium
+  and related third-party components and their licenses.
+
+FFmpeg 9.1 Essentials, Windows x64
+  Copyright (c) 2000–2026 the FFmpeg developers
+  FFmpeg is used as a separate command-line program for media processing.
+  The executable is the unmodified GPLv3 release from Gyan Doshi.
+  License: FFmpeg-GPL-3.0.txt
+  Exact source revision, configuration and libraries: FFmpeg-build.txt
+  Source: https://github.com/FFmpeg/FFmpeg/archive/74e4393595.tar.gz
+  Build information: https://www.gyan.dev/ffmpeg/builds/
+  Binary: https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.7z
+  External library projects:
+    x264  https://code.videolan.org/videolan/x264
+    VP9   https://chromium.googlesource.com/webm/libvpx/+/e019cffb8
+    Opus  https://github.com/xiph/opus/tree/0145a624
+
+FFmpeg 是独立的命令行程序，负责视频编码与音频处理。安装包附带
+Gyan Doshi 构建的 GPLv3 原版程序。源代码、编译配置和许可见上方。
+
+electron-updater 6.8.11 · MIT, see electron-updater-MIT.txt.
+https://github.com/electron-userland/electron-builder/tree/master/packages/electron-updater

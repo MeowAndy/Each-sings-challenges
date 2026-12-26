@@ -1,0 +1,27 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+const api = {};
+for (const name of [
+  'info',
+  'updates',
+  'checkUpdates',
+  'downloadUpdate',
+  'cancelUpdate',
+  'installUpdate',
+  'reveal',
+  'dirty',
+  'forget',
+  'audio',
+  'open',
+  'accept',
+  'save',
+  'begin',
+  'frame',
+  'cancel',
+  'finish',
+]) {
+  api[name] = (...args) => ipcRenderer.invoke(name, ...args);
+}
+api.progress = (fn) => ipcRenderer.on('progress', (_e, value) => fn(value));
+api.updateProgress = (fn) => ipcRenderer.on('updateProgress', (_e, value) => fn(value));
+contextBridge.exposeInMainWorld('desktop', api);

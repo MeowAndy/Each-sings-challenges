@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src blob:; font-src 'self'"
+    />
+    <title>各唱各挑战</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script defer src="model.js"></script>
+    <script defer src="stage.js"></script>
+    <script defer src="audio.js"></script>
+    <script defer src="editor.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img class="productIcon" src="icon.png" alt="" />
+        各唱各挑战
+      </div>
+      <nav>
+        <button id="new">新建</button><button id="open">打开</button><button id="save">保存</button
+        ><button id="saveAs">另存为</button><button id="template">存为模板</button>
+      </nav>
+      <div class="grow"></div>
+      <span id="dirty"></span><input id="project" maxlength="70" aria-label="工程名" title="修改工程名" />
+      <div class="grow"></div>
+      <button id="help">使用帮助</button
+      ><button id="export" class="primary">
+        <svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6" /></svg>导出视频
+      </button>
+    </header>
+    <main>
+      <aside class="left">
+        <div class="row">
+          <h2>音频</h2>
+          <button id="load" class="link">导入音频</button>
+        </div>
+        <div id="songBox">
+          <svg viewBox="0 0 24 24">
+            <path d="M8 18V6l12-3v12M8 7l12-3" />
+            <ellipse cx="5" cy="18" rx="3" ry="2.6" />
+            <ellipse cx="17" cy="15" rx="3" ry="2.6" />
+          </svg>
+          <div><strong id="song"></strong><small id="songTime"></small></div>
+        </div>
+        <div class="divider"></div>
+        <div class="row">
+          <h2 id="kind">亮起区间</h2>
+          <b class="digital" id="measure"></b>
+        </div>
+        <div id="chosen"><img id="who" alt="" /><b id="chooseName"></b><span id="slot"></span></div>
+        <div class="pair">
+          <label>开始（秒）<input id="a" type="number" step=".001" min="0" /></label>
+          <label>结束（秒）<input id="b" type="number" step=".001" min="0" /></label>
+        </div>
+        <div class="pair">
+          <button id="apply">应用时间</button><button class="danger" id="drop">删除这段</button>
+        </div>
+        <button id="split">在播放头处分割</button>
+        <div class="tip">拖动空白处添加区间，拖边缘改起止，拖色块中间平移。</div>
+      </aside>
+      <section id="viewer">
+        <div id="viewerTop">
+          <span>画面预览</span
+          ><select id="ratio" aria-label="画幅">
+            <option value="4:3">4:3　经典</option>
+            <option value="16:9">16:9　横屏</option>
+            <option value="9:16">9:16　竖屏</option>
+            <option value="1:1">1:1　方形</option>
+          </select>
+          <div class="grow"></div>
+          <button id="resetLayout">恢复布局</button
+          ><button id="enlarge" title="放大预览 (F)">放大预览</button>
+        </div>
+        <div id="screen">
+          <canvas id="stage"></canvas>
+          <div id="highlight"></div>
+        </div>
+      </section>
+      <aside class="right">
+        <div class="tabs">
+          <button data-tab="people">人物</button><button data-tab="lyrics">歌词</button
+          ><button data-tab="scene">画面</button>
+        </div>
+        <section id="people">
+          <div id="members"></div>
+          <div class="row">
+            <label class="inline"
+              ><span id="place"></span><input id="name" maxlength="30" aria-label="姓名" /></label
+            ><button id="avatar">替换头像</button>
+          </div>
+          <div id="faceStyles"></div>
+          <details>
+            <summary>圆形裁切与位置</summary>
+            <div id="crop"></div>
+          </details>
+          <details>
+            <summary>姓名样式与位置</summary>
+            <div id="nameStyles"></div>
+            <button id="nameBatch">姓名样式应用到八人</button>
+          </details>
+          <div class="pair">
+            <button id="multi">批量换头像</button><button id="defaultArt">恢复插画</button>
+          </div>
+        </section>
+        <section id="lyrics" hidden>
+          <div class="row">
+            <h2>当前歌词</h2>
+            <button class="link" id="importLrc">导入 LRC</button>
+          </div>
+          <textarea id="words" rows="2" maxlength="500" placeholder="在金色歌词轨拖出一个区间"></textarea>
+          <div id="textStyles"></div>
+          <details>
+            <summary>歌词位置、描边与透明度</summary>
+            <div id="extraText"></div>
+          </details>
+          <details open>
+            <summary>歌词白底</summary>
+            <div id="bandStyles"></div>
+          </details>
+        </section>
+        <section id="scene" hidden>
+          <label
+            >视频总时长（秒）<input type="number" id="duration" step=".001" min=".1" max="86400"
+          /></label>
+          <small id="lengthTip"></small>
+          <button id="follow">恢复为音频时长</button>
+          <div class="divider"></div>
+          <h2>背景与灰雾</h2>
+          <div class="pair">
+            <button id="background">替换背景</button><button id="original">恢复山景</button>
+          </div>
+          <div id="sceneStyles"></div>
+          <small>灰雾只遮住未亮起的头像。姓名和歌词不受影响。</small>
+        </section>
+      </aside>
+    </main>
+    <div id="resize" title="拖动调整时间轴高度"></div>
+    <section id="timeline">
+      <div id="transport">
+        <button id="home" class="icon" title="回到开头 (Home)">
+          <svg viewBox="0 0 24 24"><path d="M5 5v14M19 5 8 12l11 7z" /></svg>
+        </button>
+        <button id="play" class="primary icon" title="播放 / 暂停 (空格)">
+          <svg viewBox="0 0 24 24"><path id="playIcon" d="M7 4v16l13-8Z" /></svg>
+        </button>
+        <span id="time"></span><span id="end"></span>
+        <div id="now"></div>
+        <div class="grow"></div>
+        <button id="undo" title="撤销 (Ctrl+Z)">撤销</button
+        ><button id="redo" title="重做 (Ctrl+Y)">重做</button><button id="clear">清空亮起区间</button>
+        <div id="zoomBox">
+          <span>−</span
+          ><input id="zoom" type="range" min="1" max="20" step=".5" value="1" aria-label="时间轴缩放" /><span
+            >+</span
+          ><button id="fit">适配</button>
+        </div>
+      </div>
+      <div id="rail">
+        <div id="heads">
+          <div id="unit">分 / 秒</div>
+          <div class="audioHead">音频</div>
+        </div>
+        <div id="scroll">
+          <div id="tracks">
+            <div id="scale"></div>
+            <canvas id="wave"></canvas>
+            <div id="cursor"><i></i></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <input hidden id="img" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" /><input
+      hidden
+      id="lrc"
+      type="file"
+      accept=".lrc,.txt"
+    />
+    <dialog id="exportDlg">
+      <div class="row">
+        <h1>导出视频</h1>
+        <button data-close>关闭</button>
+      </div>
+      <div class="exportGrid">
+        <canvas id="mini"></canvas>
+        <div class="options">
+          <label
+            >文件格式<select id="format">
+              <option value="mp4">MP4 · H.264 + AAC</option>
+              <option value="mov">MOV · H.264 + AAC</option>
+              <option value="mkv">MKV · H.264 + AAC</option>
+              <option value="webm">WebM · VP9 + Opus</option>
+            </select></label
+          >
+          <label>分辨率<select id="res"></select></label>
+          <div class="pair">
+            <label
+              >帧率<select id="fps">
+                <option>24</option>
+                <option>25</option>
+                <option selected>30</option>
+                <option>50</option>
+                <option>60</option>
+              </select></label
+            >
+            <label
+              >画质<select id="quality">
+                <option value="small">小体积</option>
+                <option value="standard">标准</option>
+                <option value="high" selected>高清</option>
+                <option value="master">极清</option>
+              </select></label
+            >
+          </div>
+          <small>推荐 MP4、1080p、30 帧 / 秒。<br />在预览区切换横屏、竖屏或方形画幅。</small>
+        </div>
+      </div>
+      <div class="row">
+        <div><strong id="videoInfo"></strong><small id="audioInfo"></small></div>
+        <button id="render" class="primary">选择位置并导出</button>
+      </div>
+    </dialog>
+    <dialog id="progressDlg">
+      <h1 id="progressTitle">正在准备画面</h1>
+      <progress max="1" value="0" id="progress"></progress>
+      <div class="row"><span id="percent"></span><button id="cancel" class="danger">取消导出</button></div>
+    </dialog>
+    <dialog id="result">
+      <h1>视频已导出</h1>
+      <p id="filename"></p>
+      <div class="row">
+        <button data-close>完成</button><button id="locate" class="primary">打开所在文件夹</button>
+      </div>
+    </dialog>
+    <dialog id="guide">
+      <div class="row">
+        <h1>各唱各挑战 <span id="version"></span></h1>
+        <button data-close>关闭</button>
+      </div>
+      <h2>从一首歌开始</h2>
+      <p>
+        点“新建”从八人蒙灰开始。导入本地音频，换上头像和背景。人名在画面中可以单独拖动，拖头像时姓名会跟随。切换画幅后可用“恢复布局”重新排列。
+      </p>
+      <h2>画出谁在唱</h2>
+      <p>
+        在每个人的轨道拖出绿色区间。拖两端调整时刻，拖中间移动。区间可以跨轨重叠。单击区间后也能在左侧输入秒数。歌词轨独立，点金色区间改字，或导入带时间的
+        LRC。
+      </p>
+      <h2>保存与复用</h2>
+      <p>
+        工程包含图片、音频和时间轴。模板保留排版、背景、头像和姓名，清空音频、歌词和亮起区间。视频长度可手动调整，超出音频的部分静音。项目和音频只在本机处理。
+      </p>
+      <h2>快捷键</h2>
+      <p>
+        空格播放，左右键移动 1 秒，按住 Shift 微调 0.1 秒。Delete 删除选段，F 放大预览。Ctrl+S 保存，Ctrl+O
+        打开，Ctrl+Z 撤销，Ctrl+Y 重做，Ctrl+E 导出。
+      </p>
+      <div class="row">
+        <button id="updates" class="link">GitHub 发行页</button
+        ><button id="checkUpdates" class="primary">检查更新</button>
+      </div>
+    </dialog>
+    <dialog id="error">
+      <h1>操作未完成</h1>
+      <p id="message"></p>
+      <button data-close>知道了</button>
+    </dialog>
+    <dialog id="updateDlg">
+      <h1 id="updateTitle">发现新版本</h1>
+      <p id="updateNotes"></p>
+      <small id="updateTip">选择更新后，程序将下载并校验安装包，随后自动安装和重启。</small>
+      <progress id="updateBar" max="100" hidden></progress>
+      <div class="row">
+        <button id="later">稍后提醒</button><button class="primary" id="acceptUpdate">立即更新</button>
+      </div>
+    </dialog>
+    <dialog id="busy">
+      <h1>正在处理素材</h1>
+      <p>正在读写工程或准备预览，请稍候。</p>
+      <progress></progress>
+    </dialog>
+    <div id="toast" hidden></div>
+  </body>
+</html>
+
