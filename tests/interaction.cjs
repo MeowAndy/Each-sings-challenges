@@ -89,8 +89,10 @@ const delay = (t) => new Promise((r) => setTimeout(r, t));
       path.join(dir, 'sample.lrc'),
       '[00:00.00]第一行\n[00:01.00]第二行\n[00:01.50]\n[00:01.70]第三行'
     );
-    await pg.setInputFiles('#lrc', path.join(dir, 'sample.lrc'));
+    const [lrc] = await Promise.all([pg.waitForEvent('filechooser'), click('importLrc')]);
+    await lrc.setFiles(path.join(dir, 'sample.lrc'));
     await pg.waitForFunction(() => p.rows[8].length === 3);
+    assert.deepEqual(await ev('p.rows[8].map(c => c.text)'), ['第一行', '第二行', '第三行']);
     console.log('LRC OK');
     await pg.selectOption('#ratio', '9:16');
     await pg.click('[data-tab=scene]');

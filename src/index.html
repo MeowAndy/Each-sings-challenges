@@ -170,17 +170,25 @@
         <section id="lyrics" hidden>
           <div class="row">
             <h2>当前歌词</h2>
-            <button id="lyricLibrary" class="link">字体库</button>
-            <button class="link" id="importLrc">导入 LRC</button>
+            <button id="importLrc">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></svg
+              >导入 LRC
+            </button>
           </div>
           <textarea id="words" rows="2" maxlength="500" placeholder="在金色歌词轨拖出一个区间"></textarea>
-          <div class="pair" id="lyricTools">
+          <div id="lyricTools" role="group" aria-label="歌词样式">
             <button id="lyricEffects">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M3 6h6m4 0h8M3 17h10m4 0h4" />
                 <circle cx="11" cy="6" r="2" />
                 <circle cx="15" cy="17" r="2" /></svg
               >文字效果
+            </button>
+            <button id="lyricLibrary">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 7V4h13v3M8.5 4v16M5 20h7M14 12v-2h8v2m-4-2v10m-2 0h4" /></svg
+              >字体库
             </button>
             <button id="lyricArt">
               <svg viewBox="0 0 24 24" aria-hidden="true">

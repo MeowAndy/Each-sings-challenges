@@ -40,6 +40,27 @@ async function run() {
     const shot = (name) => page.screenshot({ path: path.join(dir, name + '.png') });
     await page.waitForFunction(() => document.getElementById('time')?.textContent.includes('01:12'));
     await click('head8');
+    const tools = page.locator('#lyricTools button');
+    assert.deepEqual(
+      (await tools.allInnerTexts()).map((s) => s.trim()),
+      ['文字效果', '字体库', '艺术字']
+    );
+    const fits = await tools.evaluateAll((buttons) => {
+      const row = buttons[0].parentElement.getBoundingClientRect();
+      const boxes = buttons.map((b) => b.getBoundingClientRect());
+      return boxes.every(
+        ({ top, left, right, width }, i) =>
+          top === boxes[0].top &&
+          width > 0 &&
+          left >= (i ? boxes[i - 1].right : row.left) &&
+          right <= row.right &&
+          buttons[i].scrollWidth <= buttons[i].clientWidth + 1
+      );
+    });
+    assert(fits, 'Lyric tools must fit on one line without overlap');
+    await click('lyricLibrary');
+    assert.equal(await page.innerText('#fontDlg[open] #fontTitle'), '歌词字体库');
+    await page.click('#fontDlg .fontClose');
     await page.fill('#words', '山湖之间的歌');
     await pick('textStyles-font', 'ESCNotoSansSC');
     await click('lyricArt');

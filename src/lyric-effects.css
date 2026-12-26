@@ -1,9 +1,34 @@
+#importLrc {
+  color: #a4f6d9;
+  background: #213b35;
+  border-color: #467568;
+  padding: 4px 10px;
+}
+#importLrc:hover:enabled {
+  background: #305448;
+  border-color: var(--mint);
+}
+#importLrc:active:enabled {
+  background: #396759;
+}
+#lyricTools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(max-content, 1fr));
+  gap: 6px;
+}
 #lyricTools button {
   min-height: 35px;
-  padding: 4px;
+  padding: 4px 3px;
+  gap: 4px;
 }
+#importLrc svg,
 #lyricTools svg {
+  width: 16px;
+  height: 16px;
   color: var(--mint);
+}
+#lyricLibrary svg {
+  color: #c9b6ff;
 }
 #lyricArt svg,
 #lyricScope small {
