@@ -43,18 +43,21 @@ async function run() {
     await page.fill('#words', '山湖之间的歌');
     await pick('textStyles-font', 'ESCNotoSansSC');
     await click('lyricArt');
-    assert.equal(await page.locator('#fxCards button').count(), 16);
+    await page.waitForSelector('#fxCards .artPick');
+    assert((await page.locator('#fxCards .artPick').count()) >= 128);
+    await pick('artCategory', '经典样式');
+    assert.equal(await page.locator('#fxCards .artPick:visible').count(), 16);
     const images = new Set();
     for (let i = 0; i < 16; i++) {
-      await page.locator('#fxCards button').nth(i).click();
+      await page.locator('#fxCards .artPick:visible').nth(i).click();
       images.add(await page.locator('#fxPreview').evaluate((c) => c.toDataURL().slice(-24000)));
     }
     assert.equal(images.size, 16);
-    await page.locator('#fxCards button').first().click();
+    await page.locator('#fxCards .artPick:visible').first().click();
     await page.evaluate(() => (document.querySelector('#fxCards').scrollTop = 0));
     assert(
       await page
-        .locator('#fxCards button')
+        .locator('#fxCards .artPick:visible')
         .evaluateAll((cards) => cards.every((c) => c.scrollHeight <= c.clientHeight + 1))
     );
     await shot('art');

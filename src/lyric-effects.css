@@ -123,40 +123,135 @@
 #fxFields small {
   margin: 12px 0;
 }
-#fxGallery .row {
-  padding: 6px 9px 4px 1px;
+#fxDialog.browseArt {
+  width: min(1320px, 95vw);
+  height: min(742px, 91vh);
+}
+.browseArt .fxContent {
+  grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
+}
+#fxTabs {
+  gap: 4px;
+}
+#fxTabs button {
+  font-size: 13px;
+  padding-inline: 3px;
+}
+#fxGallery {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 18px 14px 12px 18px;
+}
+.artFilters {
+  display: grid;
+  grid-template-columns: 1fr 27% auto;
+  gap: 9px;
+  margin-right: 10px;
+}
+.artQuery {
+  position: relative;
+  align-items: center;
+}
+.artQuery svg {
+  position: absolute;
+  left: 9px;
+  width: 16px;
+  color: var(--dim);
+  pointer-events: none;
+}
+#artSearch {
+  padding-left: 31px;
+}
+#artSaved {
+  min-width: 77px;
+  padding-inline: 9px;
+}
+#artSaved[aria-pressed='true'] {
+  color: var(--gold);
+  border-color: #927e4a;
+  background: #393326;
 }
 #fxCards {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   align-content: start;
   grid-auto-rows: max-content;
+  scrollbar-gutter: stable;
 }
-#fxCards button {
+#fxCards article {
+  position: relative;
+  min-width: 0;
+}
+#fxCards .artPick {
   display: flex;
-  min-height: 95px;
+  width: 100%;
   flex-direction: column;
-  align-items: center;
-  padding: 5px 5px 8px;
+  align-items: stretch;
+  padding: 8px 7px 6px;
   border: 1px solid #364445;
   border-radius: 7px;
   font-size: 12px;
-  gap: 4px;
+  gap: 6px;
   color: #cbd6d4;
-  background: #111819;
+  background: #101719;
+}
+#fxCards .artPick span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin: 0 25px 0 3px;
+  text-align: left;
 }
 #fxCards canvas {
   width: 100%;
+  aspect-ratio: 420/124;
+  min-height: 0;
 }
-#fxCards button:hover {
-  background: #263235;
+#fxCards .artPick:hover {
+  background: #253335;
   border-color: #93a4a2;
 }
-#fxCards button[aria-pressed='true'] {
+#fxCards .artPick[aria-pressed='true'] {
   border-color: var(--mint);
   color: var(--mint);
   background: #19372f;
+}
+#fxCards .artStar {
+  position: absolute;
+  bottom: 2px;
+  right: 4px;
+  min-height: 26px;
+  width: 27px;
+  border: none;
+  background: transparent;
+  color: #90a49f;
+  font: 17px 'Segoe UI Symbol';
+  padding: 0;
+}
+#fxCards .artStar:hover,
+#fxCards .artStar[aria-pressed='true'] {
+  color: var(--gold);
+}
+.artStatus {
+  margin-right: 10px;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.artStatus .link {
+  font-size: 12px;
+}
+.artStatus .link svg {
+  width: 14px;
+  height: 14px;
+}
+#artEmpty {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  color: var(--dim);
 }
 .fxFooter {
   padding: 15px 21px;

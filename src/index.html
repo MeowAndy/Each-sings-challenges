@@ -19,6 +19,7 @@
     <script defer src="intervals.js"></script>
     <script defer src="group.js"></script>
     <link rel="stylesheet" href="lyric-effects.css" />
+    <script defer src="wordart-gallery.js"></script>
     <script defer src="lyric-effects.js"></script>
     <script defer src="editor.js"></script>
   </head>
@@ -311,6 +312,7 @@
         <section id="fxTuning">
           <div class="tabs" id="fxTabs">
             <button data-fx="paint">填充与描边</button>
+            <button data-fx="finish">质感</button>
             <button data-fx="light">光影立体</button>
             <button data-fx="shape">排版变形</button>
             <button data-fx="animate">动效</button>
@@ -318,8 +320,36 @@
           <div id="fxFields"></div>
         </section>
         <section id="fxGallery" hidden>
-          <div class="row"><b>艺术字样式</b><small>套用后可切到「文字效果」微调</small></div>
-          <div id="fxCards"></div>
+          <div class="artFilters">
+            <label class="artQuery">
+              <svg viewBox="0 0 24 24">
+                <circle cx="10" cy="10" r="6.5" />
+                <path d="m15 15 5 5" />
+              </svg>
+              <input
+                id="artSearch"
+                type="search"
+                placeholder="搜索名称、质感或风格"
+                aria-label="搜索艺术字"
+                maxlength="60"
+              />
+            </label>
+            <select id="artCategory" aria-label="艺术字分类"></select>
+            <button id="artSaved" aria-pressed="false" title="只看收藏">☆ 收藏</button>
+          </div>
+          <div id="fxCards" aria-label="艺术字样式"></div>
+          <div id="artEmpty" hidden><span></span><button class="link">查看全部</button></div>
+          <div class="artStatus inline">
+            <b id="artCount"></b>
+            <small id="artConnection" role="status"></small>
+            <div class="grow"></div>
+            <button id="artReload" class="link" title="从 GitHub 刷新艺术字库">
+              <svg viewBox="0 0 24 24"><path d="M21 10a9 9 0 1 0-2 8M21 4v6h-6" /></svg>刷新
+            </button>
+            <button id="artHome" class="link" title="打开 GitHub 艺术字库，查看样张、来源和许可">
+              GitHub ↗
+            </button>
+          </div>
         </section>
       </div>
       <div class="row fxFooter">
@@ -540,7 +570,9 @@
       </p>
       <h2>歌词效果和艺术字</h2>
       <p>
-        在金色轨道选一句，打开“文字效果”微调，或从“艺术字”里挑选样式。播放本句可预览动效。选择“全曲默认”或“仅选中这句”再应用。独立样式的歌词带
+        在金色轨道选一句，打开“文字效果”微调，或从“艺术字”里搜索样式、按分类浏览。点星标收藏，点“刷新”同步
+        GitHub
+        艺术字库。可在“文字效果”的“质感”页微调金属高光、三色渐变和纹样。播放本句可预览动效。选择“全曲默认”或“仅选中这句”再应用。独立样式的歌词带
         ✦ 标记，可恢复跟随全曲。字体、字号和位置在全曲共享。
       </p>
       <h2>多人同步</h2>

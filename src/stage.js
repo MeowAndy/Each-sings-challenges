@@ -410,6 +410,208 @@
     return gradient;
   }
 
+  // Pattern periods are in em. Rasterise just one cell, then map it back to
+  // its exact (fractional) size so preview and export keep the same phase.
+  const periods = {
+    foil: 1.35,
+    prism: 0.86,
+    stripe: 0.145,
+    dot: 0.26,
+    scan: 0.09,
+    grid: 0.18,
+    spark: 0.33,
+    cross: 0.23,
+    wave: 0.31,
+    plaid: 0.36,
+    stitch: 0.25,
+  };
+  function stops(gradient, pairs) {
+    for (const [at, color] of pairs) gradient.addColorStop(at, color);
+    return gradient;
+  }
+  function texture(ctx, { color, fx }, em) {
+    const { finish, endColor, accentColor: ink = '#ffffff' } = fx;
+    const size = em * periods[finish];
+    if (!size) return null;
+    const tile = document.createElement('canvas');
+    const pixels = clamp(Math.ceil(size), 2, 512);
+    tile.width = tile.height = pixels;
+    const g = tile.getContext('2d');
+    g.scale(pixels / 100, pixels / 100);
+    g.fillStyle = g.strokeStyle = ink;
+    let angle = 0;
+    switch (finish) {
+      case 'foil':
+        angle = 23;
+        g.fillStyle = stops(g.createLinearGradient(0, 0, 100, 0), [
+          [0, color],
+          [0.18, endColor],
+          [0.36, ink],
+          [0.42, '#ffffff'],
+          [0.49, color],
+          [0.64, endColor],
+          [0.68, ink],
+          [0.75, endColor],
+          [1, color],
+        ]);
+        g.fillRect(0, 0, 100, 100);
+        break;
+      case 'prism':
+        angle = fx.angle || 0;
+        g.fillStyle = color;
+        g.fillRect(0, 0, 100, 100);
+        g.fillStyle = ink;
+        g.fillRect(33, 0, 67, 100);
+        g.fillStyle = endColor;
+        g.fillRect(66, 0, 34, 100);
+        break;
+      case 'stripe':
+        angle = 35;
+        g.fillRect(33, 0, 34, 100);
+        break;
+      case 'scan':
+        g.fillRect(0, 32, 100, 36);
+        break;
+      case 'dot':
+        for (const n of [25, 75]) {
+          g.beginPath();
+          g.arc(n, n, 15, 0, Math.PI * 2);
+          g.fill();
+        }
+        break;
+      case 'grid':
+        g.fillRect(42, 0, 16, 100);
+        g.fillRect(0, 42, 100, 16);
+        break;
+      case 'spark':
+        for (const [x, r] of [
+          [29, 27],
+          [77, 17],
+        ]) {
+          g.beginPath();
+          g.moveTo(x, x - r);
+          g.quadraticCurveTo(x, x, x + r, x);
+          g.quadraticCurveTo(x, x, x, x + r);
+          g.quadraticCurveTo(x, x, x - r, x);
+          g.quadraticCurveTo(x, x, x, x - r);
+          g.fill();
+        }
+        break;
+      case 'cross':
+        angle = 45;
+        g.fillRect(39, 0, 22, 100);
+        g.fillRect(0, 44, 100, 12);
+        break;
+      case 'wave':
+        g.lineWidth = 10;
+        for (const y of [25, 75]) {
+          g.beginPath();
+          g.moveTo(0, y);
+          g.bezierCurveTo(35, y - 40, 65, y + 40, 100, y);
+          g.stroke();
+        }
+        break;
+      case 'plaid':
+        g.globalAlpha = 0.6;
+        g.fillRect(19, 0, 34, 100);
+        g.fillRect(0, 19, 100, 34);
+        g.globalAlpha = 1;
+        g.fillRect(70, 0, 7, 100);
+        g.fillRect(0, 70, 100, 7);
+        break;
+      case 'stitch':
+        angle = -32;
+        g.lineWidth = 13;
+        g.lineCap = 'round';
+        for (const n of [25, 75]) {
+          g.beginPath();
+          g.moveTo(n - 17, n);
+          g.lineTo(n + 17, n);
+          g.stroke();
+        }
+        break;
+    }
+    const pattern = ctx.createPattern(tile, 'repeat');
+    const radians = (angle * Math.PI) / 180;
+    const a = (size / pixels) * Math.cos(radians),
+      b = (size / pixels) * Math.sin(radians);
+    // Centre the middle prism band so even large cells display all three inks.
+    const offset = finish === 'prism' ? -pixels / 2 : 0;
+    pattern.setTransform({ a, b, c: -b, d: a, e: a * offset, f: b * offset });
+    return pattern;
+  }
+
+  // Paint a second pass of the same glyphs before the karaoke mask. No
+  // external images or full-size texture canvases are needed at 8K.
+  function finishFace(ctx, style, layout, print) {
+    const { color, fx } = style;
+    const { finish, endColor, accentColor: ink = '#ffffff' } = fx;
+    if (!finish || finish === 'plain' || fx.mix === 0) return;
+    const { fontSize, width, height, lines, step, tx } = layout;
+    const scale = (fx.patternScale ?? 100) / 100;
+    ctx.globalAlpha = percent(fx.mix ?? 75);
+    if (finish === 'chrome' || finish === 'split') {
+      // Each wrapped line gets its own horizon, even on rotated text.
+      const split = 0.5 + 0.18 * (scale - 1);
+      const colors =
+        finish === 'chrome'
+          ? [
+              [0, endColor],
+              [0.18, color],
+              [0.33, ink],
+              [0.44, '#ffffff'],
+              [0.49, color],
+              [0.5, '#172339'],
+              [0.57, endColor],
+              [0.76, color],
+              [0.87, ink],
+              [1, endColor],
+            ]
+          : [
+              [0, color],
+              [split - 0.02, color],
+              [split - 0.02, ink],
+              [split + 0.02, ink],
+              [split + 0.02, endColor],
+              [1, endColor],
+            ];
+      const span = fontSize * 0.46 * (finish === 'chrome' ? 0.55 + 0.45 * scale : 1);
+      lines.forEach((line, i) => {
+        const y = (i - (lines.length - 1) / 2) * step;
+        ctx.fillStyle = stops(ctx.createLinearGradient(0, y - span, 0, y + span), colors);
+        ctx.fillText(line, tx, y);
+      });
+    } else if (finish === 'ribbon') {
+      const angle = ((fx.angle || 0) * Math.PI) / 180;
+      const dx = Math.cos(angle),
+        dy = Math.sin(angle);
+      const span = ((Math.abs(dx) * width + Math.abs(dy) * (height - fontSize * 0.32)) * scale) / 2;
+      print(
+        stops(ctx.createLinearGradient(-dx * span, -dy * span, dx * span, dy * span), [
+          [0, color],
+          [0.5, ink],
+          [1, endColor],
+        ])
+      );
+    } else if (finish === 'beam') {
+      const span = Math.min(fontSize * 1.3, width * 0.35) * scale;
+      print(
+        stops(ctx.createLinearGradient(-span, -span * 0.45, span, span * 0.45), [
+          [0, ink + '00'],
+          [0.36, ink + '88'],
+          [0.49, ink],
+          [0.55, '#ffffff'],
+          [0.63, ink + 'b0'],
+          [1, ink + '00'],
+        ])
+      );
+    } else {
+      const pattern = texture(ctx, style, fontSize * scale);
+      if (pattern) print(pattern);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   // Composite the stacked strokes, extrusion and face as a single transparent
   // layer. This applies opacity and shadow once, including during karaoke.
   let lyricLayers = new WeakMap();
@@ -461,7 +663,10 @@
     transform(0);
     if (outer > inner) print(fx.outlineColor, outer);
     if (inner) print(stroke ? style.strokeColor : style.color, inner);
-    if (!hollow) print(lyricFill(ctx, style, layout));
+    if (!hollow) {
+      print(lyricFill(ctx, style, layout));
+      finishFace(ctx, style, layout, print);
+    }
     if (highlight > 0) {
       // Highlight the face only. Clip in canvas space so flipped text still
       // progresses from the left of the screen to the right.

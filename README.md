@@ -2,7 +2,7 @@
 
 给一首歌配上人物头像和逐句歌词，谁在唱，谁的头像就亮起。可以做双人对唱、经典八人挑战，也能给最多 100 位主唱安排时间，每人还能配一个和声头像。
 
-[下载 Windows x64 安装包](https://github.com/MeowAndy/Each-sings-challenges/releases/latest) · [查看全部版本](https://github.com/MeowAndy/Each-sings-challenges/releases) · [1.1.2 更新说明](docs/releases/1.1.2.md) · [在线字体库](https://github.com/MeowAndy/Each-sings-challenges-fonts)
+[下载 Windows x64 安装包](https://github.com/MeowAndy/Each-sings-challenges/releases/latest) · [查看全部版本](https://github.com/MeowAndy/Each-sings-challenges/releases) · [1.1.3 更新说明](docs/releases/1.1.3.md) · [艺术字库](https://github.com/MeowAndy/Each-sings-challenges-wordart) · [在线字体库](https://github.com/MeowAndy/Each-sings-challenges-fonts)
 
 ![20 人布局示例，主唱和声分轨，歌词紧贴音频下方](docs/editor.png)
 
@@ -31,12 +31,20 @@
 
 ### 给歌词加效果
 
-选中金色歌词段，右侧有两个入口。打开**文字效果**可以调整渐变、空心、内外两层描边、阴影、发光、立体厚度、字重、字距、行高、水平或垂直翻转、旋转和倾斜。打开**艺术字**可以用当前歌词预览 16 套样式，再回到文字效果微调。点“对比原样”查看修改前的画面，点“播放本句”可预览动画。
+选中金色歌词段，右侧有两个入口。打开**文字效果**可以调整渐变、空心、内外两层描边、阴影、发光、立体厚度、字重、字距、行高、水平或垂直翻转、旋转和倾斜。打开**艺术字**可以用当前歌词预览 128 套样式，再回到文字效果微调。点“对比原样”查看修改前的画面，点“播放本句”可预览动画。
 
 - **只强调副歌的一句**。选择“仅选中这句”再应用。时间轴会显示 ✦。点“恢复跟随全曲”清除这句的单独设置。所有歌词共享字体、字号、对齐和位置。
 - **统一整首歌**。用“全曲默认”设置通用外观。已有独立效果的句子会保留，勾选“同时覆盖”可以一并替换。应用后按一次 Ctrl+Z 即可撤销。
 - **让歌词动起来**。动效可选淡入、向上浮现、翻转、放大、擦入，以及卡拉 OK 扫色。前五项在句首播放，极短的句子保持可见。扫色按整句时长从左向右匀速推进，多行同步，不含逐字时间标记。高帧率扫色需要更多临时磁盘空间。
 - [歌词文字效果参考](docs/歌词文字效果参考.md) 收录配色示例和排版、特效、动画技法，其中部分需要其他工具。
+
+### 收藏与同步艺术字
+
+打开「歌词 → 艺术字」可以按金属立体、漫画贴纸、霓虹电音、潮流纹理、东方雅韵、幻彩光影、柔光渐变、经典样式共 8 类浏览。搜索「金属」「波点」「发光」等关键词，点星标收藏常用样式。星标保存在这台电脑，套用的颜色、描边和纹样随工程一起保存。已设置的字体、字号和动效继续保留。
+
+「文字效果 → 质感」提供镜面金属、镭射箔、三色渐变、上下双色、棱镜色带、斜条纹、波点、扫描线、方格、点点星光、菱格、水波纹、斜光、格纹布、缝线。可以调整点缀颜色、纹样大小与强度。空心字没有填充，选质感时会自动启用渐变填充。
+
+客户端带有全部 128 套首发样式。打开艺术字面板会从 [GitHub 艺术字库](https://github.com/MeowAndy/Each-sings-challenges-wordart) 检查更新，也能点「刷新」手动同步。同步时只读取样式参数，不上传歌词、字体或工程。断网时使用本机样式，旧工程会按已保存的参数绘制。详见[分类样张和来源](https://github.com/MeowAndy/Each-sings-challenges-wordart/blob/main/SOURCES.md)及[许可声明](src/wordart-notices.txt)。
 
 ### 合唱时让多人同时亮起
 
@@ -152,6 +160,7 @@ npm run check:roster
 npm run check:group
 npm run check:volume
 npm run check:lyrics
+npm run check:wordart
 npm run check:hires
 npm run check:fonts
 npm run check:editing
@@ -164,14 +173,15 @@ npm run dist
 - `npm run check:ui` 验证鼠标拖动、图层、LRC、竖屏 WebM 和取消导出。可用 `ESC_EXE` 环境变量指定安装后的程序。
 - `npm run check:group` 验证右键选择、局部熄灭、合唱同步、批量撤销和重开工程。
 - `npm run check:roster`、`npm run check:editing`、`npm run check:fade` 分别验证人数变更、编辑和撤销、导出视频中的和声亮度与中文字形。
-- `npm run check:lyrics` 逐一预览 16 套样式，检查单句覆盖、撤销、重开和导出 MP4 动画帧。
+- `npm run check:lyrics` 逐一预览 16 套经典样式，检查单句覆盖、撤销、重开和导出 MP4 动画帧。
+- `npm run check:wordart` 检查艺术字同步、搜索、收藏、离线重开，并对比 128 套样式的预览与 MP4 成片。设置 `ESC_REQUIRE_CATALOG=1` 可要求必须成功连接 GitHub。
 - `npm run check:volume` 检查音量与静音。 `npm run check:hires` 实际导出高帧率与 8K 成片。 `npm run check:fonts` 联网取一份字体，再离线验证工程重开。
 - `npm run dist` 在 `dist` 中生成带安装向导的 Windows x64 Setup 和配套更新文件。
 
 ### 发布新版本
 
 1. 在 `main` 分支完成测试。运行 `npm version patch --no-git-tag-version` 提升修订版本，或根据改动使用 `minor`、`major`。保持应用 ID 不变。
-2. 在 `docs/releases/` 下按新版本号编写中文说明，例如 `1.1.2.md`。提交代码、`package.json` 和 `package-lock.json`，再执行 `git push origin main`。请勿预先创建同名标签。
+2. 在 `docs/releases/` 下按新版本号编写中文说明，例如 `1.1.3.md`。提交代码、`package.json` 和 `package-lock.json`，再执行 `git push origin main`。请勿预先创建同名标签。
 3. GitHub Actions 会为高于当前正式版且尚未发布的版本运行测试和构建。版本号未变时会跳过发布。可在“发布 Windows 安装包”中手动重试，已有同名标签或草稿时先检查发布状态。
 4. 正式发行版应保留三个更新附件，即 Setup 安装程序、`latest.yml` 和对应的 `.exe.blockmap`。请勿删除旧版本的差分文件，确保已安装 1.0.0 的用户仍能使用原有更新通道。开发模式不触发真实更新。
 

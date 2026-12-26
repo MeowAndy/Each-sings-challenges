@@ -87,6 +87,7 @@ handle('info', () => ({ version: app.getVersion() }));
 const integrations = { app, dialog, clipboard, shell, session, handle, window: () => win };
 require('./gezi.cjs').registerGezi(integrations);
 require('./font-store.cjs').registerFonts(integrations);
+require('./wordart-store.cjs').registerWordArt(integrations);
 handle('updates', () => shell.openExternal(repo + '/releases/latest'));
 handle('reveal', () => {
   if (lastOutput) shell.showItemInFolder(lastOutput);

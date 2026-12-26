@@ -279,6 +279,10 @@ const Model = (() => {
   // Omit fx on legacy projects so their original text rendering remains unchanged.
   const lyricDefaults = Object.freeze({
     fill: 'solid',
+    finish: 'plain',
+    accentColor: '#ffffff',
+    patternScale: 100,
+    mix: 75,
     endColor: '#ef9269',
     angle: 90,
     outline: 0,
@@ -303,6 +307,8 @@ const Model = (() => {
     highlightColor: '#ffcf55',
   });
   const effectRanges = {
+    patternScale: [50, 200],
+    mix: [0, 100],
     angle: [0, 360],
     outline: [0, 16],
     shadowOpacity: [0, 100],
@@ -317,6 +323,24 @@ const Model = (() => {
     motionMs: [100, 2000],
   };
   const effectOptions = {
+    finish: [
+      'plain',
+      'chrome',
+      'foil',
+      'ribbon',
+      'split',
+      'prism',
+      'stripe',
+      'dot',
+      'scan',
+      'grid',
+      'spark',
+      'cross',
+      'wave',
+      'beam',
+      'plaid',
+      'stitch',
+    ],
     fill: ['solid', 'linear', 'radial', 'hollow'],
     shadow: ['off', 'drop', 'glow'],
     motion: ['none', 'fade', 'rise', 'flip', 'zoom', 'wipe', 'karaoke'],

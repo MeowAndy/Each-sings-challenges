@@ -9,203 +9,6 @@ const LyricEffects = (() => {
   const scope = byId('fxScope');
   const fields = new Map();
   let session, frame;
-  const artStyles = [
-    [
-      '落日鎏金',
-      '#fff9ba',
-      '#663523',
-      0.55,
-      {
-        fill: 'linear',
-        endColor: '#ff904e',
-        outline: 3,
-        outlineColor: '#fff5cf',
-        depth: 6,
-        depthColor: '#943c15',
-        weight: 800,
-      },
-    ],
-    [
-      '薄荷汽水',
-      '#fafff7',
-      '#125a61',
-      0.65,
-      {
-        fill: 'linear',
-        endColor: '#60ffcd',
-        outline: 4,
-        outlineColor: '#d8ffef',
-        skew: 9,
-        weight: 800,
-        shadowY: 7,
-      },
-    ],
-    [
-      '午夜霓虹',
-      '#fff4ff',
-      '#cb62ff',
-      0.32,
-      { shadow: 'glow', shadowColor: '#b52fff', shadowOpacity: 100, blur: 26, tracking: 10 },
-    ],
-    [
-      '海盐蓝',
-      '#fcffff',
-      '#0b3670',
-      0.48,
-      {
-        fill: 'radial',
-        endColor: '#5bdfff',
-        shadow: 'glow',
-        shadowColor: '#269bf9',
-        shadowOpacity: 100,
-        blur: 20,
-        tracking: 6,
-      },
-    ],
-    [
-      '珊瑚立体',
-      '#ff796d',
-      '#fff3d8',
-      0.45,
-      { depth: 13, depthColor: '#8d3146', weight: 800, skew: 10, tracking: 6, shadowY: 12 },
-    ],
-    [
-      '柠檬贴纸',
-      '#fff581',
-      '#252636',
-      0.8,
-      {
-        weight: 800,
-        outline: 5,
-        outlineColor: '#ffffff',
-        shadow: 'off',
-        depth: 6,
-        depthColor: '#36354c',
-        tracking: 8,
-      },
-    ],
-    [
-      '晚霞流光',
-      '#ffed8a',
-      '#572658',
-      0.43,
-      {
-        fill: 'linear',
-        angle: 10,
-        endColor: '#ff8cc5',
-        weight: 800,
-        shadowColor: '#96064a',
-        shadowX: 4,
-        shadowY: 6,
-        blur: 1,
-      },
-    ],
-    [
-      '冰晶空心',
-      '#c6fcff',
-      '#cafaff',
-      0.17,
-      {
-        fill: 'hollow',
-        shadow: 'glow',
-        shadowColor: '#0085ff',
-        blur: 18,
-        shadowOpacity: 100,
-        weight: 800,
-        tracking: 7,
-      },
-    ],
-    [
-      '青瓷墨韵',
-      '#142e32',
-      '#ccebdc',
-      0.38,
-      { fill: 'linear', endColor: '#347e7b', shadow: 'off', tracking: 14, weight: 400 },
-    ],
-    [
-      '白字黑边',
-      '#ffffff',
-      '#111722',
-      0.65,
-      { shadow: 'drop', shadowY: 6, shadowOpacity: 65, blur: 6, tracking: 4 },
-    ],
-    [
-      '红蓝错版',
-      '#fffcf3',
-      '#15273e',
-      0.28,
-      {
-        shadowColor: '#39e7ff',
-        shadowX: -6,
-        shadowY: 0,
-        blur: 0,
-        shadowOpacity: 100,
-        depth: 5,
-        depthColor: '#ff2858',
-        tracking: 9,
-      },
-    ],
-    [
-      '樱花糖霜',
-      '#fff0f8',
-      '#aa3858',
-      0.54,
-      {
-        fill: 'linear',
-        endColor: '#ff9fbd',
-        outline: 4,
-        outlineColor: '#fffafb',
-        shadowColor: '#ab294e',
-        shadowY: 7,
-        tracking: 7,
-      },
-    ],
-    [
-      '星夜银辉',
-      '#e7f7ff',
-      '#222c53',
-      0.34,
-      {
-        fill: 'linear',
-        angle: 110,
-        endColor: '#90abed',
-        depth: 5,
-        depthColor: '#333865',
-        tracking: 12,
-        shadow: 'off',
-      },
-    ],
-    [
-      '晴空彩带',
-      '#81ffe1',
-      '#172f5e',
-      0.55,
-      { fill: 'linear', angle: 0, endColor: '#e89fff', skew: 14, weight: 800, shadow: 'off' },
-    ],
-    [
-      '橘子漫画',
-      '#ffbc50',
-      '#391d19',
-      0.65,
-      {
-        depth: 9,
-        depthColor: '#dc4320',
-        skew: 13,
-        weight: 800,
-        outline: 3,
-        outlineColor: '#ffffe0',
-        tracking: 8,
-        shadow: 'off',
-      },
-    ],
-    [
-      '月光手札',
-      '#fff8e7',
-      '#172c40',
-      0.18,
-      { weight: 400, shadowOpacity: 65, shadowY: 4, blur: 8, tracking: 15 },
-    ],
-  ];
   const base = ({ color, stroke, strokeColor, opacity, fx }) => ({
     color,
     stroke,
@@ -213,14 +16,6 @@ const LyricEffects = (() => {
     opacity,
     fx: Model.lyricEffects(fx || {}),
   });
-  const preset = ([, color, strokeColor, stroke, fx]) => ({
-    color,
-    strokeColor,
-    stroke,
-    opacity: 100,
-    fx: Model.lyricEffects(fx),
-  });
-
   const groups = {
     paint: [
       ['fill', '字面填充', { solid: '纯色', linear: '线性渐变', radial: '径向渐变', hollow: '空心' }],
@@ -232,6 +27,12 @@ const LyricEffects = (() => {
       ['strokeColor', '内层颜色', 'color'],
       ['outline', '外层套边', [0, 16]],
       ['outlineColor', '外层颜色', 'color'],
+    ],
+    finish: [
+      ['finish', '字面质感', WordArt.finishes],
+      ['accentColor', '点缀颜色', 'color'],
+      ['patternScale', '纹样大小', [50, 200]],
+      ['mix', '效果强度', [0, 100]],
     ],
     light: [
       ['shadow', '光影', { off: '关闭', drop: '阴影', glow: '外发光' }],
@@ -272,6 +73,7 @@ const LyricEffects = (() => {
   };
   const hints = {
     paint: '内层描边按画面短边计算，外层套边按字号计算。两层同时开启可做嵌套效果。',
+    finish: '纹样会随字号缩放。在「填充与描边」里调整文字颜色和渐变终色。',
     light: '投影偏移、模糊和立体厚度会随字号缩放。',
     shape: '以整段歌词的中心翻转和旋转。字重效果取决于所选字体。',
     animate: '按「播放本句」预览入场。短句会自动缩短动画，让文字有足够的停留时间。',
@@ -308,7 +110,14 @@ const LyricEffects = (() => {
           const dest = owner(key);
           dest[key] =
             spec === 'toggle' ? input.checked : range || key === 'weight' ? Number(input.value) : input.value;
-          session.selected = -1;
+          if (
+            key === 'finish' &&
+            dest.finish !== 'plain' &&
+            (dest.fill === 'solid' || dest.fill === 'hollow')
+          )
+            dest.fill = 'linear';
+          if (key === 'fill' && dest.fill === 'hollow') dest.finish = 'plain';
+          session.selected = null;
           update();
           if (key === 'motion' && dest[key] !== 'none') playPreview();
         };
@@ -328,8 +137,11 @@ const LyricEffects = (() => {
     byId('fxCompare').setAttribute('aria-pressed', 'false');
     const fx = session.draft.fx;
     const hidden = {
-      endColor: !['linear', 'radial'].includes(fx.fill),
-      angle: fx.fill !== 'linear',
+      accentColor: fx.finish === 'plain',
+      patternScale: fx.finish === 'plain',
+      mix: fx.finish === 'plain',
+      endColor: !['linear', 'radial'].includes(fx.fill) && fx.finish === 'plain',
+      angle: fx.fill !== 'linear' && !['prism', 'ribbon'].includes(fx.finish),
       outlineColor: !fx.outline,
       depthColor: !fx.depth,
       shadowColor: fx.shadow === 'off',
@@ -351,8 +163,7 @@ const LyricEffects = (() => {
       fx.motion === 'karaoke'
         ? '按每句的起止时间，从左向右匀速变色。多行同时扫过。导出会生成更多临时画面。'
         : hints.animate;
-    for (const [index, button] of Array.from(byId('fxCards').children).entries())
-      button.setAttribute('aria-pressed', String(index === session.selected));
+    WordArt.mark(session.selected);
     draw();
   }
   function draw() {
@@ -382,47 +193,22 @@ const LyricEffects = (() => {
     byId('fxPlay').textContent = '停止预览';
     tick();
   }
-  function buildCards() {
-    const cards = byId('fxCards');
-    if (cards.childElementCount) return;
-    const segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
-    const sample = Array.from(
-      segmenter.segment(session.sample.text.trim().split(/\r?\n/)[0]),
-      (s) => s.segment
-    )
-      .slice(0, 6)
-      .join('');
-    for (const [index, item] of artStyles.entries()) {
-      const button = document.createElement('button');
-      const canvas = document.createElement('canvas');
-      canvas.width = 420;
-      canvas.height = 124;
-      const style = { ...preset(item), font: session.source.font, size: 6.6, align: 'center' };
-      Stage.drawLyric(
-        canvas.getContext('2d'),
-        style,
-        sample || '山湖之间',
-        { x: 16, y: 10, w: 388, h: 104 },
-        10
-      );
-      button.append(canvas, item[0]);
-      button.setAttribute('aria-pressed', String(index === session.selected));
-      button.onclick = () => {
-        const { motion, motionMs, highlightColor } = session.draft.fx;
-        session.draft = preset(item);
-        Object.assign(session.draft.fx, { motion, motionMs, highlightColor });
-        session.selected = index;
-        update();
-      };
-      cards.append(button);
-    }
-  }
   function mode(art) {
     byId('fxModeEdit').classList.toggle('active', !art);
     byId('fxModeArt').classList.toggle('active', art);
     byId('fxTuning').hidden = art;
     byId('fxGallery').hidden = !art;
-    if (art) buildCards();
+    dialog.classList.toggle('browseArt', art);
+    if (art && !session.gallery) {
+      session.gallery = true;
+      WordArt.open(session.sample.text, session.source.font, (item) => {
+        const { motion, motionMs, highlightColor } = session.draft.fx;
+        session.draft = base({ ...item, opacity: 100 });
+        Object.assign(session.draft.fx, { motion, motionMs, highlightColor });
+        session.selected = item.id;
+        update();
+      });
+    }
   }
   function open({ project, cue, time, art, apply }) {
     const lyrics = project.rows.at(-1);
@@ -434,7 +220,7 @@ const LyricEffects = (() => {
     };
     const source = { ...project.lyric, ...target?.style };
     const mock = { ...project, rows: [...project.rows.slice(0, -1), [sample]] };
-    session = { mock, source, apply, sample, draft: base(source), selected: -1 };
+    session = { mock, source, apply, sample, draft: base(source), selected: null };
     byId('fxLine').textContent = target?.text?.trim() ? sample.text : '样字预览 · 未填写歌词';
     byId('fxLine').title = sample.text;
     scope.options[1].disabled = !cue;
@@ -448,7 +234,7 @@ const LyricEffects = (() => {
     scope.onchange();
     timeBar.value = 500;
     [preview.width, preview.height] = Model.size(project.ratio, 680);
-    byId('fxCards').replaceChildren();
+    WordArt.close();
     tab('paint');
     mode(art);
     update();
@@ -469,7 +255,7 @@ const LyricEffects = (() => {
     draw();
   };
   byId('fxReset').onclick = () => {
-    session.selected = -1;
+    session.selected = null;
     session.draft = base({ color: '#fff6d9', stroke: 0.3, strokeColor: '#594a37', opacity: 100 });
     update();
   };
@@ -481,7 +267,7 @@ const LyricEffects = (() => {
     if (dialog.open) return;
     stopPreview();
     session = null;
-    byId('fxCards').replaceChildren();
+    WordArt.close();
   };
   return Object.freeze({ open });
 })();

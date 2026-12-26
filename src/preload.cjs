@@ -5,6 +5,8 @@ for (const name of [
   'info',
   'updates',
   'gezi',
+  'wordArtCatalog',
+  'wordArtHome',
   'fontRead',
   'fontCatalog',
   'fontFolder',
