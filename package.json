@@ -1,6 +1,6 @@
 {
   "name": "each-sings-challenges",
-  "version": "1.1.8",
+  "version": "1.1.9",
   "private": true,
   "description": "各唱各挑战 · 多人合唱视频编辑器",
   "author": "MeowAndy",
@@ -22,6 +22,9 @@
     "check:lyric-selection": "node tests/lyric-selection.cjs",
     "check:lyric-move": "node tests/lyric-move.cjs",
     "check:lyric-stretch": "node tests/lyric-stretch.cjs",
+    "check:clips": "node tests/clip-selection.cjs",
+    "check:caption-tracks": "node tests/caption-tracks.cjs",
+    "check:title-type": "node tests/title-type.cjs",
     "check:wheel": "node tests/wheel.cjs",
     "check:live-timing": "node tests/live-timing.cjs",
     "check:track-heights": "node tests/track-heights.cjs",
@@ -42,6 +45,7 @@
     "check:wordart": "node tests/wordart.cjs",
     "check:updates": "node tests/update-dialog.cjs",
     "check:covers": "node tests/covers.cjs",
+    "check:cover-effects": "node tests/cover-effects.cjs",
     "check:lyric-boundary": "node tests/lyric-boundary.cjs"
   },
   "devDependencies": {

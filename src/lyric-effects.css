@@ -216,6 +216,19 @@
   gap: 6px;
   margin-right: 8px;
 }
+#fxCoverTarget {
+  color: var(--mint);
+  background: var(--tint);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+#fxCompare {
+  flex: none;
+}
+.fxView {
+  grid-template-columns: minmax(0, 1fr);
+}
 
 #fxDialog {
   width: min(1174px, 94vw);

@@ -7,6 +7,14 @@ const CoverEditor = (() => {
     canvas = id('coverPreview');
   const { clamp, fmt, round } = Model;
   const names = { intro: '片头', outro: '片尾' };
+  const lines = ['title', 'subtitle'];
+  const labelFor = (line) => view.side === 'intro'
+    ? line === 'title' ? '片头歌名' : '片头歌手名单'
+    : line === 'title' ? '片尾标题' : '片尾寄语';
+  const matches = (card, changes) => Object.keys(changes).every((key) =>
+    key === 'titleStyle' || key === 'subtitleStyle'
+      ? JSON.stringify(card[key]) === JSON.stringify(changes[key])
+      : card[key] === changes[key]);
   const fields = [
     'duration',
     'fade',
@@ -14,6 +22,7 @@ const CoverEditor = (() => {
     'fadeBlack',
     'titleSize',
     'subtitleSize',
+    'hideLyrics',
     'blur',
     'opacity',
     'color',
@@ -115,6 +124,8 @@ const CoverEditor = (() => {
     const { a, b, fade, fadeIn, hold } = timing;
     const length = b - a;
     view.still = a + fadeIn + Math.max(0, length - fadeIn - fade - hold) / 2;
+    if (Model.coverMotions(view.preview, side).length)
+      view.still = Math.max(view.still, a + (length - hold) / 4);
     view.resume = false;
     id('coverRange').textContent = fmt(a, 2) + '  –  ' + fmt(b, 2);
     const end = b - hold - fade;
@@ -164,6 +175,11 @@ const CoverEditor = (() => {
           .join('  ·  ') + '　｜　视频总时长不变'
       : '两段均未启用，修改内容会自动启用当前段';
     id('coverEnabled').checked = current().enabled;
+    for (const line of lines) {
+      const fx = current()[line + 'Style']?.fx;
+      field(line + 'Bold').setAttribute('aria-pressed', String(fx?.weight === 800));
+      field(line + 'Italic').setAttribute('aria-pressed', String(!!fx?.skew));
+    }
     for (const key of ['autoTitle', 'autoNames'])
       field(key).setAttribute('aria-pressed', String(current()[key]));
     id('coverPickImage').textContent = current().image ? '替换图片' : '选择图片';
@@ -176,7 +192,9 @@ const CoverEditor = (() => {
         ? '图片将铺满画面。移除图片可恢复虚化背景。'
         : current().opacity === 100
           ? '已遮住合唱画面。降低蒙版浓度可显示虚化背景。'
-          : '头像和歌词在蒙版下继续播放，上方的文字保持清晰。';
+          : current().hideLyrics
+            ? '保留下方头像，歌词和底层随封面一起过渡。'
+            : '头像和歌词在蒙版下继续播放，上方的文字保持清晰。';
     for (const key of ['titleSize', 'subtitleSize', 'opacity', 'blur']) {
       Workspace.refreshControl(field(key));
       field(key).nextElementSibling.textContent = current()[key] + '%';
@@ -190,8 +208,8 @@ const CoverEditor = (() => {
     id('coverTitle').value = text.title;
     id('coverSubtitle').value = text.subtitle;
   }
-  function fontChoice(family) {
-    const sel = id('coverFont');
+  function fontChoice(key, family) {
+    const sel = field(key);
     if (![...sel.options].some((o) => o.value === family)) {
       const label = [...id('textStyles-font').options].find((o) => o.value === family)?.text || '自定义字体';
       sel.add(new Option(label, family));
@@ -215,13 +233,30 @@ const CoverEditor = (() => {
     id('coverFadeBlack').hidden = id('coverResults').hidden = intro;
     id('coverAutoNames').hidden = id('coverAutoTitle').hidden = !intro;
     syncText();
-    fontChoice(current().font);
+    const title = intro ? '歌名' : '标题', subtitle = intro ? '名单' : '寄语';
+    id('coverTypeNote').textContent = names[side] + '文字独立设置，不影响正片歌词';
+    id('coverFontLabel').textContent = title + '字体';
+    id('coverTitleSizeLabel').textContent = title + '字号';
+    id('coverSubtitleFontLabel').textContent = subtitle + '字体';
+    id('coverSubtitleSizeLabel').textContent = subtitle + '字号';
+    id('coverLibrary').title = title + '字体库';
+    id('coverSubtitleLibrary').title = subtitle + '字体库';
+    for (const line of lines) {
+      for (const action of ['Bold', 'Italic', 'Effects', 'Art']) {
+        const button = field(line + action);
+        button.title = labelFor(line) + ' · ' + button.textContent;
+        button.setAttribute('aria-label', labelFor(line) + button.textContent);
+      }
+    }
+    fontChoice('font', current().font);
+    fontChoice('subtitleFont', current().subtitleFont);
     for (const key of fields) {
       const input = field(key);
       if (input.type === 'checkbox') input.checked = current()[key];
       else input.value = current()[key];
     }
     preview();
+    dialog.querySelector('.coverForm').scrollTop = 0;
   }
   function edit(changes) {
     Object.assign(current(), { enabled: true }, changes);
@@ -272,20 +307,66 @@ const CoverEditor = (() => {
       edit({ title: btn.textContent, autoTitle: false });
       syncText();
     };
-  id('coverFont').onchange = (e) => edit({ font: e.target.value });
-  id('coverLibrary').onclick = () => {
-    stop();
-    const sample = Model.coverText(view.draft, view.side);
-    FontGallery.open({
-      title: names[view.side] + '字体库',
-      family: current().font,
-      sample: (sample.title || sample.subtitle).split('\n')[0].slice(0, 20),
-      apply(font) {
-        fontChoice(font);
-        edit({ font });
-      },
-    });
-  };
+  function applyStyle(line, style) {
+    const changes = Model.coverStylePatch(line, style);
+    if (matches(current(), changes)) return;
+    field(line === 'title' ? 'color' : 'subtitleColor').value = style.color;
+    edit(changes);
+  }
+  // Toggling twice should restore a custom weight or slant (including a
+  // negative angle from a preset), not replace it with a generic value.
+  function quickStyle(line, key) {
+    const style = Model.coverStyle(current(), line);
+    const memory = view.quick[view.side][line] ??= {};
+    if (key === 'weight') {
+      if (style.fx.weight === 800) style.fx.weight = memory.weight ?? (line === 'title' ? 600 : 400);
+      else {
+        memory.weight = style.fx.weight;
+        style.fx.weight = 800;
+      }
+    } else if (style.fx.skew) {
+      memory.skew = style.fx.skew;
+      style.fx.skew = 0;
+    } else style.fx.skew = memory.skew ?? 12;
+    applyStyle(line, style);
+  }
+  for (const line of lines) {
+    field(line + 'Bold').onclick = () => quickStyle(line, 'weight');
+    field(line + 'Italic').onclick = () => quickStyle(line, 'skew');
+    for (const action of ['Effects', 'Art']) {
+      field(line + action).onclick = () => {
+        stop();
+        LyricEffects.openCover({
+          project: view.preview, side: view.side, line, label: labelFor(line),
+          art: action === 'Art', still: view.still,
+          apply(style) {
+            const old = Model.coverStyle(current(), line).fx;
+            const memory = view.quick[view.side][line];
+            if (memory) for (const k of ['weight', 'skew']) if (style.fx[k] !== old[k]) delete memory[k];
+            applyStyle(line, style);
+          },
+        });
+      };
+    }
+  }
+  for (const [key, button, line] of [
+    ['font', 'coverLibrary', 'title'], ['subtitleFont', 'coverSubtitleLibrary', 'subtitle'],
+  ]) {
+    field(key).oninput = (e) => edit({ [key]: e.target.value });
+    id(button).onclick = () => {
+      stop();
+      const sample = Model.coverText(view.draft, view.side);
+      FontGallery.open({
+        title: names[view.side] + id(button).title,
+        family: current()[key],
+        sample: (sample[line] || sample.title || sample.subtitle).split('\n')[0].slice(0, 20),
+        apply(font) {
+          fontChoice(key, font);
+          edit({ [key]: font });
+        },
+      });
+    };
+  }
   id('coverPickImage').onclick = () => {
     stop();
     id('coverFile').click();
@@ -400,6 +481,7 @@ const CoverEditor = (() => {
   };
   id('coverReset').onclick = () => {
     if (view.loading) return;
+    view.quick[view.side] = {};
     view.draft[view.side] = { ...Model.newCover(view.side), enabled: current().enabled };
     select(view.side);
   };
@@ -411,10 +493,7 @@ const CoverEditor = (() => {
     drag = null;
     if (media) media.player.currentTime = Math.min(previous, media.duration);
     dialog.close();
-    if (
-      apply &&
-      ['intro', 'outro'].some((k) => Object.keys(draft[k]).some((f) => project[k][f] !== draft[k][f]))
-    )
+    if (apply && ['intro', 'outro'].some((k) => !matches(project[k], draft[k])))
       commit(draft, side, still);
     // Release discarded or replaced images, without touching the saved project.
     if (preparedImage || project.intro.image || project.outro.image)
@@ -426,16 +505,17 @@ const CoverEditor = (() => {
   };
   id('coverApply').onclick = () => finish(true);
   id('coverCancel').onclick = () => finish(false);
-  function open({ project, side, media, previous, commit, imageSource, fonts }) {
-    const draft = { ...project, intro: { ...project.intro }, outro: { ...project.outro } };
-    view = { draft, project, media, previous, commit, imageSource };
+  function open({ project, side, media, previous, commit, imageSource }) {
+    const draft = { ...project, intro: Model.copyCover(project.intro), outro: Model.copyCover(project.outro) };
+    view = { draft, project, media, previous, commit, imageSource, quick: { intro: {}, outro: {} } };
     imageLoading(false);
-    const sel = id('coverFont');
-    sel.replaceChildren(...fonts.map((f) => new Option(...(Array.isArray(f) ? f : [f, f]))));
+    for (const key of ['font', 'subtitleFont']) {
+      const options = [...id('textStyles-font').options].map((option) => new Option(option.text, option.value));
+      field(key).replaceChildren(...options);
+    }
     [canvas.width, canvas.height] = Model.size(project.ratio, 700);
     select(side);
     dialog.showModal();
-    dialog.querySelector('.coverForm').scrollTop = 0;
   }
   return Object.freeze({ open, ruler, resize });
 })();

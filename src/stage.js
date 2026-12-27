@@ -179,6 +179,7 @@
     const ticket = ++generation;
     const requested = new Set(extraImages);
     if (p.background) requested.add(p.background);
+    if (p.band?.image) requested.add(p.band.image);
     if (p.intro?.image) requested.add(p.intro.image);
     if (p.outro?.image) requested.add(p.outro.image);
     p.people.forEach((person, i) => {
@@ -256,6 +257,24 @@
     return result;
   }
 
+  // Work in em so a rotated heading reserves the same space in the editor
+  // and in the exported frame, including its outline and extrusion.
+  function effectGeometry(fx, width, height) {
+    const radians = ((fx?.rotate || 0) * Math.PI) / 180;
+    const shear = -Math.tan(((fx?.skew || 0) * Math.PI) / 180);
+    const mx = fx?.flipX ? -1 : 1,
+      my = fx?.flipY ? -1 : 1;
+    const a = Math.cos(radians) * mx,
+      b = Math.sin(radians) * mx;
+    const c = a * shear - Math.sin(radians) * my,
+      d = b * shear + Math.cos(radians) * my;
+    const border = (fx?.outline || 0) / 100;
+    const depth = (fx?.depth || 0) / 100;
+    const extent = (x, y) =>
+      Math.abs(x) * (width + 2 * border) + Math.abs(y) * (height + 2 * border) + depth;
+    return { a, b, c, d, depth, ew: extent(a, c), eh: extent(b, d) };
+  }
+
   function lyricLayout(canvas, style, text, box, unit) {
     const { fx } = style;
     const leading = (fx?.leading ?? 122) / 100;
@@ -273,22 +292,7 @@
     }
     fontSize = Math.min(fontSize, box.w / (tm.width || 1), box.h / height());
     const width = Math.min(box.w / fontSize, Math.max(text ? 1 : 2.5, tm.width));
-    // Compute the transformed bounds in em units so the editor hit target,
-    // the thumbnail and the video all use the same geometry.
-    const radians = ((fx?.rotate || 0) * Math.PI) / 180;
-    const shear = -Math.tan(((fx?.skew || 0) * Math.PI) / 180);
-    const mx = fx?.flipX ? -1 : 1,
-      my = fx?.flipY ? -1 : 1;
-    const a = Math.cos(radians) * mx,
-      b = Math.sin(radians) * mx;
-    const c = a * shear - Math.sin(radians) * my,
-      d = b * shear + Math.cos(radians) * my;
-    const border = (fx?.outline || 0) / 100;
-    const depth = (fx?.depth || 0) / 100;
-    const extent = (x, y) =>
-      Math.abs(x) * (width + 2 * border) + Math.abs(y) * (height() + 2 * border) + depth;
-    const ew = extent(a, c),
-      eh = extent(b, d);
+    const { a, b, c, d, depth, ew, eh } = effectGeometry(fx, width, height());
     fontSize = Math.min(fontSize, box.w / ew, box.h / eh);
     // Stretch after wrapping so a corner drag cannot unexpectedly split a line.
     // Apply the scale to glyphs before rasterizing at the final video resolution.
@@ -298,8 +302,11 @@
     const w = natural.w * sx,
       h = natural.h * sy;
     const anchor = style.align === 'left' ? -0.5 : style.align === 'right' ? 0.5 : 0;
-    const x = clamp(box.x + box.w / 2 + (box.w - w) * anchor, w / 2, canvas.width - w / 2);
-    const y = box.y + box.h / 2;
+    // Manually positioned captions use the visible text center. Alignment
+    // still controls individual lines, never the range of a horizontal drag.
+    const offset = style.freeX ? 0 : (box.w - w) * anchor;
+    const x = clamp(box.x + box.w / 2 + offset, w / 2, canvas.width - w / 2);
+    const y = clamp(box.y + box.h / 2, h / 2, canvas.height - h / 2);
     return {
       bounds: rect(x, y, w, h),
       natural, sx, sy,
@@ -350,25 +357,25 @@
       labels.push({ name, fontSize, tx, ty });
     });
 
-    const b = p.band;
+    const b = Model.bandRegion(p.band);
     const band = rect((b.x * W) / 100, (b.y * H) / 100, (b.w * W) / 100, (b.h * H) / 100);
-    const clip = active(p.rows[p.people.length], time);
-    const style = clip?.style ? { ...p.lyric, ...clip.style } : p.lyric;
-    const area = rect(
-      (style.x * W) / 100,
-      (style.y * H) / 100,
-      W * percent(style.width ?? 92),
-      H * percent(style.height ?? 25)
-    );
-    const lyric = lyricLayout(canvas, style, clip?.text || '', area, unit);
+    const captions = Model.lyricTracks(p).map((track) => {
+      const clip = track.style.hidden ? null : active(track.clips, time);
+      const style = Model.cueStyle(track.style, clip);
+      const area = rect(
+        (style.x * W) / 100,
+        (style.y * H) / 100,
+        W * percent(style.width ?? 92),
+        H * percent(style.height ?? 25)
+      );
+      return { clip, style, area, lyric: lyricLayout(canvas, style, clip?.text || '', area, unit) };
+    });
+    const lyrics = captions.map(({ lyric }) => lyric.bounds);
     return {
-      boxes: { avatars, harmonies, names, lyric: lyric.bounds, band },
-      area,
+      boxes: { avatars, harmonies, names, lyric: lyrics[0], lyrics, band },
       labels,
       unit,
-      lyric,
-      style,
-      clip,
+      captions,
     };
   }
 
@@ -378,8 +385,8 @@
 
   // The editor works with the same full-size, unanimated box as the renderer.
   // Between cues the handles edit the wrapping area instead of invisible text.
-  function lyricFrame(canvas, p, time) {
-    const { lyric, area, clip } = composition(canvas, p, time);
+  function lyricFrame(canvas, p, time, index = 0) {
+    const { lyric, area, clip } = composition(canvas, p, time).captions[index];
     return clip?.text
       ? { box: lyric.bounds, natural: lyric.natural, region: false }
       : { box: area, region: true };
@@ -634,11 +641,13 @@
   // Composite the stacked strokes, extrusion and face as a single transparent
   // layer. This applies opacity and shadow once, including during karaoke.
   let lyricLayers = new WeakMap();
-  function lyricLayer(canvas, style, layout, highlight) {
+  function lyricLayer(canvas, style, layout, highlight, index) {
     const { fx } = style;
     const { lines, matrix, fontSize, step, tx, unit, bounds, depth, sx, sy } = layout;
-    const key = JSON.stringify([style, lines, fontSize, tx, unit, bounds.w, bounds.h, highlight]);
-    const cached = lyricLayers.get(canvas);
+    const bold = layout.embolden || 0;
+    const key = JSON.stringify([style, lines, fontSize, tx, unit, bounds.w, bounds.h, highlight, bold]);
+    const layers = lyricLayers.get(canvas) || [];
+    const cached = layers[index];
     if (cached?.key === key) return cached.layer;
     const layer = cached?.layer || document.createElement('canvas');
     // Extra space for stroke joins, diacritics and decorative overhangs.
@@ -659,14 +668,17 @@
     const inner = stroke || (hollow ? fontSize * 0.05 : 0);
     const outer = inner + (fontSize * (fx.outline || 0)) / 50;
     function print(color, thickness = 0) {
-      if (thickness) {
-        ctx.lineWidth = thickness;
+      // A single-weight display font can map 600 and 800 to identical
+      // outlines. Expand its face as well as the colored strokes.
+      if (thickness || bold) {
+        ctx.lineWidth = thickness + bold;
         ctx.strokeStyle = color;
-      } else ctx.fillStyle = color;
+      }
+      if (!thickness) ctx.fillStyle = color;
       lines.forEach((line, i) => {
         const y = (i - (lines.length - 1) / 2) * step;
-        if (thickness) ctx.strokeText(line, tx, y);
-        else ctx.fillText(line, tx, y);
+        if (thickness || bold) ctx.strokeText(line, tx, y);
+        if (!thickness) ctx.fillText(line, tx, y);
       });
     }
     function transform(offset) {
@@ -696,11 +708,12 @@
       transform(0);
       print(fx.highlightColor, hollow ? inner : 0);
     }
-    lyricLayers.set(canvas, { key, layer });
+    layers[index] = { key, layer };
+    lyricLayers.set(canvas, layers);
     return layer;
   }
 
-  function paintLyric(ctx, style, layout, progress) {
+  function paintLyric(ctx, style, layout, progress, index = 0) {
     const { bounds, fontSize, lines, tx, step, unit, sx, sy } = layout;
     const { fx } = style;
     if (style.opacity === 0 || !lines.some(Boolean)) return;
@@ -733,7 +746,7 @@
       ctx.restore();
       return;
     }
-    const layer = lyricLayer(ctx.canvas, style, layout, fx.motion === 'karaoke' ? t : 0);
+    const layer = lyricLayer(ctx.canvas, style, layout, fx.motion === 'karaoke' ? t : 0, index);
     ctx.shadowColor = 'transparent';
     if (fx.shadow === 'drop' || fx.shadow === 'glow') {
       const alpha = Math.round(255 * percent(fx.shadowOpacity))
@@ -818,11 +831,15 @@
     };
   }
 
-  function coverBlock(value, family, size, width, height, heading, names = false) {
+  function coverBlock(value, family, size, width, height, heading, names, style) {
     const text = value.trim();
     if (!text) return { w: 0, h: 0 };
-    const options = heading ? { weight: 600, tracking: 10 } : { weight: 400, tracking: 6 };
-    const leading = heading ? 1.34 : 1.57;
+    const fx = style?.fx;
+    const options = fx ? { weight: fx.weight, tracking: fx.tracking }
+      : heading ? { weight: 600, tracking: 10 } : { weight: 400, tracking: 6 };
+    const leading = fx ? fx.leading / 100 : heading ? 1.34 : 1.57;
+    const areaWidth = width;
+    if (fx?.rotate) width = Math.min(width, height / Math.abs(Math.sin(fx.rotate * Math.PI / 180)));
     const credits = names ? creditRows(text, family, options) : null;
     const wrap = (px) => {
       const limit = width / px;
@@ -846,8 +863,17 @@
       if (balanced.lines.length === tm.lines.length) tm = balanced;
     }
     size = Math.min(size, width / (tm.width || 1), height / (tm.lines.length * leading));
+    if (fx) {
+      const lineHeight = Math.max(leading, 1.22) + (tm.lines.length - 1) * leading;
+      const shape = effectGeometry(fx, tm.width, lineHeight);
+      size = Math.min(size, areaWidth / shape.ew, height / shape.eh);
+      return {
+        family, lines: tm.lines, size, step: size * leading, w: shape.ew * size, h: shape.eh * size,
+        shape, width: tm.width * size, height: (1.22 + (tm.lines.length - 1) * leading) * size,
+      };
+    }
     const step = size * leading;
-    return { ...options, lines: tm.lines, size, step, w: tm.width * size, h: step * tm.lines.length };
+    return { ...options, family, lines: tm.lines, size, step, w: tm.width * size, h: step * tm.lines.length };
   }
 
   // A soft pool of light and faint record grooves on solid cards only.
@@ -906,7 +932,7 @@
     g.restore();
   }
 
-  function coverCaption(g, w, h, card, text) {
+  function coverCaption(g, w, h, card, text, progress) {
     const unit = Math.min(w, h) / 100,
       width = w * 0.86;
     const hasSubtitle = Boolean(text.subtitle.trim());
@@ -916,18 +942,21 @@
       card.titleSize * unit,
       width,
       h * (hasSubtitle ? 0.41 : 0.78),
-      true
+      true,
+      false,
+      card.titleStyle
     );
     const divider = card.ornament && (title.h > 0 || hasSubtitle);
     const gap = divider ? 8 * unit : title.h && hasSubtitle ? 3 * unit : 0;
     const subtitle = coverBlock(
       text.subtitle,
-      card.font,
+      card.subtitleFont || card.font,
       card.subtitleSize * unit,
       width,
       h * 0.87 - title.h - gap,
       false,
-      card.autoNames
+      card.autoNames,
+      card.subtitleStyle
     );
     const ruleWidth = divider ? Math.min(w * 0.72, clamp(title.w || subtitle.w, 38 * unit, 78 * unit)) : 0;
     const blockW = Math.max(title.w, subtitle.w, ruleWidth),
@@ -937,9 +966,23 @@
     const x = clamp(w * percent(card.x), edgeX, w - edgeX),
       y = clamp(h * percent(card.y), edgeY, h - edgeY);
     const top = y - blockH / 2;
-    function drawBlock(block, color, start) {
+    function drawBlock(block, color, start, line) {
       if (!block.h) return;
-      g.font = fontAt(card.font, block.size, block.weight);
+      if (block.shape) {
+        const style = card[line + 'Style'];
+        const { a, b, c, d, depth } = block.shape;
+        const layout = {
+          bounds: rect(x, start + block.h / 2, block.w, block.h),
+          sx: 1, sy: 1, matrix: [a, b, c, d], unit,
+          fontSize: block.size, step: block.step, lines: block.lines,
+          width: block.width, height: block.height,
+          tx: block.size * style.fx.tracking / 200, depth: depth * block.size,
+          embolden: style.fx.weight === 800 ? block.size * 0.026 : 0,
+        };
+        paintLyric(g, { ...style, color, font: block.family }, layout, progress[line] ?? 1, line === 'title' ? 0 : 1);
+        return;
+      }
+      g.font = fontAt(block.family, block.size, block.weight);
       const spacing = (block.size * block.tracking) / 100;
       g.letterSpacing = spacing + 'px';
       g.fillStyle = color;
@@ -953,8 +996,8 @@
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     if (divider) coverRule(g, x, top + title.h + gap / 2, ruleWidth, unit, card);
-    drawBlock(title, card.color, top);
-    drawBlock(subtitle, card.subtitleColor, top + title.h + gap);
+    drawBlock(title, card.color, top, 'title');
+    drawBlock(subtitle, card.subtitleColor, top + title.h + gap, 'subtitle');
   }
 
   // Sample the newly drawn scene, never the previous frame's finished cover.
@@ -1002,7 +1045,7 @@
   // Static covers reuse the same raster throughout a transition. Release
   // the cover and blur buffers before rendering the rest of a song.
   let coverLayers = new WeakMap();
-  function paintCover(canvas, p, state) {
+  function paintCover(canvas, p, state, time) {
     const w = canvas.width,
       h = canvas.height;
     const cached = coverLayers.get(canvas);
@@ -1021,7 +1064,10 @@
     if (card && state.alpha && state.black < 1) {
       const { image, ...style } = card;
       const text = Model.coverText(p, state.side);
-      const key = JSON.stringify([w, h, text, style]);
+      const progress = {};
+      for (const { line, clip, fx } of Model.coverMotions(p, state.side, text))
+        progress[line] = Model.lyricProgress(clip, fx, time);
+      const key = JSON.stringify([w, h, text, style, progress]);
       const layer = cached?.layer || document.createElement('canvas');
       const frost = !image && card.opacity < 100 && card.blur > 0;
       if (frost || cached?.key !== key || cached.image !== image) {
@@ -1046,7 +1092,7 @@
           buffers = cached?.buffers || [document.createElement('canvas'), document.createElement('canvas')];
           frostScene(g, canvas, buffers, card.blur);
         }
-        coverCaption(g, w, h, card, text);
+        coverCaption(g, w, h, card, text, progress);
         // An editor preview may request a draw while a replacement image is
         // decoding. Never retain a placeholder after that image becomes ready.
         if (!image || pictures.get(image)?.image.naturalWidth)
@@ -1068,14 +1114,14 @@
     // A paused playhead can sit exactly at the exclusive end of the last cue.
     // Keep the visible arrangement from just before that boundary on a held result.
     if (showCovers && p.outro?.enabled && !p.outro.fadeBlack && time === p.duration) time -= 1e-7;
-    const { boxes, labels, unit, lyric, style, clip } = composition(canvas, p, time);
+    const { boxes, labels, unit, captions } = composition(canvas, p, time);
     const state =
       showCovers && (p.intro || p.outro) && typeof Model !== 'undefined' && Model.coverAt?.(p, time);
     if (
       state &&
       (state.black === 1 || (state.alpha === 1 && (p[state.side].image || p[state.side].opacity === 100)))
     ) {
-      paintCover(canvas, p, state);
+      paintCover(canvas, p, state, time);
       return boxes;
     }
     const ctx = canvas.getContext('2d');
@@ -1085,9 +1131,15 @@
     ctx.imageSmoothingQuality = 'high';
     backdrop(canvas, ctx, p);
     const band = boxes.band;
-    ctx.globalAlpha = percent(p.band.opacity);
-    ctx.fillStyle = p.band.color;
-    ctx.fillRect(band.x, band.y, band.w, band.h);
+    // Keep the portraits under a translucent card, but allow its title to
+    // stand alone. Reveal captions smoothly as the intro fades away.
+    const captionAlpha = state && p[state.side].hideLyrics ? 1 - state.alpha : 1;
+    ctx.globalAlpha = percent(p.band.opacity) * captionAlpha;
+    if (p.band.image) cover(ctx, p.band.image, band);
+    else {
+      ctx.fillStyle = p.band.color;
+      ctx.fillRect(band.x, band.y, band.w, band.h);
+    }
     ctx.globalAlpha = 1;
 
     function portrait(box, person, clips, index, harmony) {
@@ -1143,10 +1195,16 @@
       ctx.strokeText(name, tx, ty);
       ctx.fillText(name, tx, ty);
     });
-    const animated = clip && style.fx?.motion && style.fx.motion !== 'none';
-    paintLyric(ctx, style, lyric, animated ? Model.lyricProgress(clip, style.fx, time) : 1);
+    const layers = lyricLayers.get(canvas);
+    if (layers && layers.length > captions.length) layers.length = captions.length;
+    captions.forEach(({ clip, style, lyric }, index) => {
+      if (!clip || !captionAlpha) return;
+      const animated = style.fx?.motion && style.fx.motion !== 'none';
+      const face = captionAlpha === 1 ? style : { ...style, opacity: style.opacity * captionAlpha };
+      paintLyric(ctx, face, lyric, animated ? Model.lyricProgress(clip, style.fx, time) : 1, index);
+    });
     ctx.restore();
-    paintCover(canvas, p, state);
+    paintCover(canvas, p, state, time);
     return boxes;
   }
 

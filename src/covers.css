@@ -301,11 +301,74 @@
 .coverForm textarea {
   max-height: 155px;
 }
-.coverFontRow {
-  margin: 6px 0 2px;
+#coverTypeNote {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  background: var(--tint);
+  color: var(--mint);
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 12px;
 }
-#coverFont {
-  flex: 1;
+.coverHideOption {
+  font-size: 13px;
+  color: var(--normal);
+  cursor: pointer;
+  gap: 6px;
+}
+.coverHideOption input { accent-color: var(--primary); margin: 0; }
+.coverForm .coverFontRow {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+}
+.coverFontRow select {
+  min-width: 0;
+  width: 100%;
+}
+.coverFontRow button {
+  padding: 4px 8px;
+  min-height: 29px;
+  font-size: 12px;
+}
+.coverStyleRow {
+  display: grid;
+  grid-template-columns: 0.84fr 0.84fr 1.18fr 1fr;
+  gap: 6px;
+}
+.coverStyleRow button {
+  min-width: 0;
+  min-height: 31px;
+  padding: 3px;
+  gap: 5px;
+  color: var(--normal);
+  font-size: 13px;
+  --icon-size: 16px;
+  --icon-color: var(--mint);
+}
+.coverStyleRow [data-icon='sparkles'] {
+  --icon-color: var(--gold);
+}
+.coverBold::before {
+  content: 'B';
+  font: 800 15px/1 Arial, sans-serif;
+}
+.coverItalic::before {
+  content: 'I';
+  font: italic 700 17px/1 Georgia, serif;
+}
+.coverStyleRow button[aria-pressed='true'] {
+  color: var(--mint);
+  border-color: var(--mintedge);
+  background: var(--tint);
+}
+.coverForm .row:has(#coverSubtitleLabel) {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  margin-top: 3px;
 }
 .coverSlider {
   display: grid;

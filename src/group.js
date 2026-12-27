@@ -6,8 +6,13 @@ const Group = (() => {
   let rows = new Set(),
     range = null,
     anchor = null;
-  const singers = () => allRows().filter((i) => i !== count());
-  const targets = () => (rows.size ? [...rows] : row === count() ? [] : [row]);
+  const singers = () => allRows().filter((i) => !isLyricRow(i));
+  const targets = () => (rows.size ? [...rows] : isLyricRow(row) || locked(row) ? [] : [row]);
+  function exclude(i) {
+    rows.delete(i);
+    if (anchor === i) anchor = null;
+    if (row === i) range = null;
+  }
   function current() {
     const c = range || selected();
     if (!c || c.a >= p.duration) return null;
@@ -29,22 +34,29 @@ const Group = (() => {
   }
   function focus(i) {
     range = null;
-    if (i !== count() && !rows.has(i)) rows.clear();
+    if (!isLyricRow(i) && !rows.has(i)) rows.clear();
   }
   function put(i, clips) {
+    if (locked(i)) return;
     if (isHarmony(i)) p.people[owner(i)].harmony.clips = clips;
+    else if (isLyricRow(i) && i !== count()) p.extraLyrics[i - count() - 1].clips = clips;
     else p.rows[i] = clips;
   }
   // Use the same interval calculation for the highlight, count and Delete.
   // A lyric selection can still supply timing to the separate singer buttons.
   function selectedLyrics() {
-    return range && row === count() ? Intervals.lyricRange(p.rows[row], range.a, range.b) : null;
+    return range && isLyricRow(row) ? Intervals.lyricRange(listFor(row), range.a, range.b) : null;
   }
   let highlighted = null;
-  function markLyrics(span) {
-    const lane = $('lane' + count());
+  function markLyrics(span, id) {
+    const lane = id === undefined ? null : $('lane' + id);
+    if (highlighted && highlighted.lane !== lane) {
+      highlighted.lane.classList.remove('lyricBatch');
+      for (const node of highlighted.lane.querySelectorAll('.lyricPicked')) node.classList.remove('lyricPicked');
+      highlighted = null;
+    }
     if (!lane) return;
-    const cues = span && Intervals.lyricRange(p.rows[count()], span.a, span.b);
+    const cues = span && Intervals.lyricRange(listFor(id), span.a, span.b);
     lane.classList.toggle('lyricBatch', cues?.length > 1);
     // The track is rebuilt after edits. During a drag only update changed edges.
     const nodes = lane.children;
@@ -62,11 +74,11 @@ const Group = (() => {
       mark(first, Math.min(end, old?.first ?? end), true);
       if (old) mark(Math.max(first, old.end), end, true);
     }
-    highlighted = cues?.length ? { head: nodes[0], first, end } : null;
+    highlighted = cues?.length ? { head: nodes[0], first, end, lane } : null;
   }
   function overlays(ids, span, preview = false) {
     $$('.timeBox').forEach((node) => node.remove());
-    markLyrics(span && ids.includes(count()) ? span : null);
+    markLyrics(span, ids.find(isLyricRow));
     if (!span) return;
     for (const i of ids) {
       const box = el('div', 'timeBox' + (preview ? ' previewOn' : ''));
@@ -90,11 +102,12 @@ const Group = (() => {
     const ids = targets(),
       c = current(),
       cues = selectedLyrics();
-    $('chooseGroup').disabled = !count();
+    const available = singers().some((i) => !locked(i));
+    $('chooseGroup').disabled = !available;
     $('groupCount').textContent = rows.size ? '已选 ' + rows.size + ' 轨' : '多人编辑';
     $('chooseGroup').classList.toggle('picking', !!rows.size);
-    $('clear').textContent = rows.size ? '清空所选轨道' : '清空全部亮起';
-    $('clear').disabled = !count();
+    $('clear').textContent = rows.size ? '清空所选轨道' : singers().some(locked) ? '清空未锁定轨' : '清空全部亮起';
+    $('clear').disabled = !available || ClipSelection.enabled();
     $('clear').title = rows.size ? '清空勾选轨道的整首歌亮起时间' : '清空所有歌手和和声的亮起时间，保留歌词';
     $('rangeBar').hidden = !range && !rows.size;
     $('rangeBar').classList.toggle('lyricRange', !!cues);
@@ -117,7 +130,7 @@ const Group = (() => {
     $('dropLyrics').disabled = !cues?.length;
     $('dimGroup').hidden = !!cues && !ids.length;
     $('dimGroup').disabled = !c || !ids.length;
-    $('lightGroup').disabled = !c || !count();
+    $('lightGroup').disabled = !c || !available;
     $('lightGroup').textContent = ids.length ? '同步亮起' : '选择歌手并亮起';
     for (const i of singers()) {
       const h = $('head' + i);
@@ -137,12 +150,12 @@ const Group = (() => {
       $('drop').disabled = cues ? !cues.length : !ids.length;
       if (cues) {
         $('chooseName').textContent = '已选 ' + cues.length + ' 句';
-        $('slot').textContent = '共 ' + p.rows[row].length + ' 句';
+        $('slot').textContent = '共 ' + listFor(row).length + ' 句';
       }
     } else {
       $('drop').textContent = grouped(row) ? '一起熄灭' : '删除这段';
     }
-    const multi = rows.size > 1 && row !== count();
+    const multi = rows.size > 1 && !isLyricRow(row);
     $('drop').dataset.icon = !cues && (range || grouped(row)) ? 'bulb-off' : 'trash';
     if (multi) {
       $('who').hidden = false;
@@ -154,13 +167,16 @@ const Group = (() => {
       $('chooseName').textContent = rows.size + ' 人合唱';
       $('slot').textContent = '已选 ' + rows.size + ' 轨';
     }
-    overlays(row === count() ? [row, ...ids] : ids, range);
+    overlays(isLyricRow(row) ? [row, ...ids] : ids, range);
+    TrackLocks.render();
+    ClipSelection.render();
   }
   function toggle(i, extend = false, includeCurrent = false) {
-    if (i === count()) return;
-    const order = singers(),
+    if (isLyricRow(i) || locked(i)) return;
+    ClipSelection.reset();
+    const order = singers().filter((i) => !locked(i)),
       base = anchor ?? row;
-    if (includeCurrent && !rows.size && row !== count() && i !== row) rows.add(row);
+    if (includeCurrent && !rows.size && !isLyricRow(row) && !locked(row) && i !== row) rows.add(row);
     if (extend && order.includes(base)) {
       const a = order.indexOf(base),
         b = order.indexOf(i);
@@ -169,7 +185,7 @@ const Group = (() => {
     else rows.add(i);
     anchor = i;
     marker = null;
-    if (!range && rows.size && !rows.has(row) && row !== count()) {
+    if (!range && rows.size && !rows.has(row) && !isLyricRow(row)) {
       selectRow(rows.has(i) ? i : [...rows][0]);
     } else {
       sync();
@@ -189,10 +205,11 @@ const Group = (() => {
     head.prepend(check);
   }
   function headClick(e, i) {
-    if (i !== count() && (e.ctrlKey || e.shiftKey)) toggle(i, e.shiftKey, true);
+    if (!isLyricRow(i) && (e.ctrlKey || e.shiftKey)) toggle(i, e.shiftKey, true);
     else selectRow(i);
   }
   function changed(span, mode, ids = targets(), seekStart = true, from = null) {
+    ids = ids.filter((i) => !locked(i) && !isLyricRow(i));
     if (!ids.length) return open();
     if (!span || span.b <= span.a) return;
     const { a, b } = span;
@@ -246,21 +263,21 @@ const Group = (() => {
     const lane = document.elementFromPoint(e.clientX, e.clientY)?.closest('.lane');
     const last = lane ? Number(lane.dataset.row) : g.startRow;
     g.ids = null;
-    if (last !== g.startRow && last !== count() && g.startRow !== count()) {
+    if (last !== g.startRow && !isLyricRow(last) && !isLyricRow(g.startRow)) {
       const seq = singers(),
         m = seq.indexOf(g.startRow),
         n = seq.indexOf(last);
-      g.ids = seq.slice(Math.min(m, n), Math.max(m, n) + 1);
+      g.ids = seq.slice(Math.min(m, n), Math.max(m, n) + 1).filter((id) => !locked(id));
     }
-    const ids = rows.has(g.startRow) || g.startRow === count() ? [...rows] : [];
-    if (!ids.length || g.startRow === count()) ids.push(g.startRow);
+    const ids = rows.has(g.startRow) || isLyricRow(g.startRow) ? [...rows] : [];
+    if (!ids.length || isLyricRow(g.startRow)) ids.push(g.startRow);
     overlays(g.ids || ids, g.chosen);
     Workspace.setSpan(g.chosen.a, g.chosen.b);
     seek(end);
   }
   function endRight(g) {
     if (g.chosen) {
-      const keep = g.startRow === count() || rows.has(g.startRow);
+      const keep = isLyricRow(g.startRow) || rows.has(g.startRow);
       selectSpan(g.startRow, g.chosen, g.ids || (keep ? null : []));
       if (g.moved) seek(g.chosen.a);
     } else {
@@ -272,6 +289,7 @@ const Group = (() => {
     return rows.size > 1 && rows.has(i);
   }
   function splitTargets(v) {
+    if (locked(row)) return [];
     if (range && (v <= range.a || v >= range.b)) return [];
     if (range || grouped(row))
       return targets().filter((i) => {
@@ -282,13 +300,13 @@ const Group = (() => {
     return c && v > c.a && v < c.b ? [row] : [];
   }
   async function clearTracks() {
-    const ids = rows.size ? [...rows] : singers();
+    const ids = (rows.size ? [...rows] : singers()).filter((i) => !locked(i));
     if (!ids.some((i) => listFor(i).length)) return note('这些轨道还没有亮起区间。');
     if (
-      (range || rows.size) &&
+      (range || rows.size || singers().some(locked)) &&
       !(await Prompts.confirm({
         icon: 'bulb-off', danger: true, title: '清空整首歌的亮起区间？',
-        message: '将清空' + (rows.size ? '所选 ' + ids.length + ' 条轨道' : '所有歌手和和声') + '的亮起区间，歌词会保留。',
+        message: '将清空' + (rows.size ? '所选 ' + ids.length + ' 条轨道' : '所有未锁定的人声轨') + '的亮起区间，锁定轨和歌词会保留。',
         hint: '如果只想修改选中的时间，请取消后点“熄灭选段”。', ok: '清空亮起',
       }))
     )
@@ -320,7 +338,7 @@ const Group = (() => {
     render();
   }
   function draft(span) {
-    overlays(row === count() ? [row] : targets(), span, true);
+    overlays(isLyricRow(row) ? [row] : targets(), span, true);
   }
   function retime(project, from, span) {
     const ids = targets();
@@ -345,6 +363,7 @@ const Group = (() => {
     paint(true);
   }
   function open() {
+    if (ClipSelection.enabled()) ClipSelection.leave();
     const c = current(),
       list = $('groupList'),
       group = $('groupDlg');
@@ -370,18 +389,19 @@ const Group = (() => {
         u = p.people[owner(i)];
       box.type = 'checkbox';
       box.value = i;
-      box.checked = rows.size ? rows.has(i) : row === i;
+      box.disabled = locked(i);
+      box.checked = !box.disabled && (rows.size ? rows.has(i) : row === i);
       img.src = h ? u.harmony.art : u.art;
       img.alt = '';
       title.textContent = display(i);
-      detail.textContent = h ? '和声 · ' + display(owner(i)) : '主唱 ' + slot(i);
+      detail.textContent = locked(i) ? '已锁定' : h ? '和声 · ' + display(owner(i)) : '主唱 ' + slot(i);
       title.append(detail);
       item.classList.toggle('harmonyRow', h);
       item.append(box, img, title);
       list.append(item);
     }
     const checks = $$('#groupList input');
-    const read = () => checks.filter((x) => x.checked).map((x) => +x.value);
+    const read = () => checks.filter((x) => !x.disabled && x.checked).map((x) => +x.value);
     function update() {
       const n = read().length;
       $('picked').textContent = '已选 ' + n + ' 条轨道';
@@ -394,7 +414,7 @@ const Group = (() => {
         item.hidden = !item.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase());
     };
     $('pickAll').onclick = () => {
-      for (const x of checks) x.checked = !isHarmony(+x.value);
+      for (const x of checks) x.checked = !x.disabled && !isHarmony(+x.value);
       update();
     };
     $('pickNone').onclick = () => {
@@ -429,7 +449,7 @@ const Group = (() => {
     $('dimGroup').onclick = () => changed(current(), 'off');
     $('leaveGroup').onclick = leave;
     $('useLyric').onclick = () => {
-      const c = active(count());
+      const c = active(lyricRow()) || allRows().filter(isLyricRow).map((i) => active(i)).find(Boolean);
       if (!c) return note('播放头处没有歌词。也可以直接右键单击金色歌词段。');
       selectSpan(row, { a: c.a, b: Math.min(c.b, p.duration) });
     };
@@ -455,6 +475,7 @@ const Group = (() => {
   }
   return {
     reset,
+    exclude,
     snapshot,
     restore,
     focus,

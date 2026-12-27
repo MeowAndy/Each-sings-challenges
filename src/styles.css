@@ -1560,7 +1560,14 @@ aside {
   left: calc(50% - 4px);
 }
 #selection[data-layer='lyric']::after {
-  display: none;
+  /* Fill the space up to the gold outline; keep handles above the hit area. */
+  inset: -4px;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  z-index: -1;
 }
 #selection[data-layer='lyric'] b {
   position: absolute;
@@ -3903,6 +3910,9 @@ dialog h2 {
   outline: 1.6px solid #ffdb94;
   outline-offset: 4px;
   box-shadow: 0 0 0 5px #20273444;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: move;
 }
 
 /* Compact windows and extended rosters */

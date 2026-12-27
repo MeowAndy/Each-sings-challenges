@@ -29,6 +29,10 @@
     <link rel="stylesheet" href="covers.css" />
     <script defer src="covers.js"></script>
     <script defer src="timeline-ui.js"></script>
+    <link rel="stylesheet" href="tracks.css" />
+    <script defer src="caption-tools.js"></script>
+    <script defer src="clip-selection.js"></script>
+    <script defer src="track-locks.js"></script>
     <script defer src="editor.js"></script>
   </head>
   <body>
@@ -127,6 +131,7 @@
         </div>
         <div class="tip" id="singerTimingTip">
           <div data-icon="mouse">左键拖动亮起，右键选择区间</div>
+          <div data-icon="arrows-horizontal">Ctrl 多选片段，拖边一起调时长</div>
         </div>
         <div class="tip" id="lyricTimingTip" hidden>
           <div data-icon="mouse">右键拖动多选，左键拖动整组</div>
@@ -222,6 +227,30 @@
           </div>
         </section>
         <section id="lyrics" hidden>
+          <button id="editCardHere" data-icon="movie" hidden></button>
+          <div class="captionTrackRow">
+            <select id="lyricTrack" aria-label="当前歌词轨"></select>
+            <button id="addLyricTrack" data-icon="plus" title="新增独立的歌词轨">加轨</button>
+            <button id="trackSettings" data-icon="adjustments-horizontal" title="轨道名、显隐、画面位置与删除" aria-label="歌词轨设置" aria-expanded="false"></button>
+          </div>
+          <button id="lyricPlacement" data-icon="move-caption" title="在预览中随意拖动，也可以点这里快速定位" aria-expanded="false" hidden>
+            <span>拖动歌词可移到画面任意位置</span><i data-icon="chevron-right"></i>
+          </button>
+          <div id="lyricPlacementPanel" hidden>
+            <div class="row">
+              <b id="placementScope">本轨位置</b>
+              <small id="placementXY"></small>
+            </div>
+            <div id="lyricPositions" role="group" aria-label="歌词在整张画面中的位置"></div>
+          </div>
+          <div id="lyricTrackSettings" hidden>
+            <label>轨道名称<input id="lyricTrackName" maxlength="24" placeholder="主唱、和声、译文…" /></label>
+            <div class="row">
+              <label class="trackOption"><input type="checkbox" id="showLyricTrack" />显示本轨</label>
+              <button id="removeLyricTrack" class="danger" data-icon="trash">删除本轨</button>
+            </div>
+            <button id="arrangeLyrics" data-icon="layout-grid" title="按视频画面高度均匀排列各轨，保留独立设置的句子">多轨沿画面上下均分</button>
+          </div>
           <div class="row">
             <h2>当前歌词</h2>
             <button id="importLrc" data-icon="download">导入 LRC</button>
@@ -236,9 +265,20 @@
             <button id="lyricArt" data-icon="sparkles">艺术字</button>
           </div>
           <div class="row" id="lyricScope" hidden>
-            <small>本句有独立效果</small><button class="link" id="inheritLyric">恢复跟随全曲</button>
+            <small>本句有独立效果</small><button class="link" id="inheritLyric">恢复跟随本轨</button>
+          </div>
+          <div id="typeScope" class="row" aria-label="字体和字号的应用范围">
+            <span>字体字号</span>
+            <button id="inheritType" class="link" hidden title="清除本句的独立字体和字号">恢复跟随</button>
+            <div role="group" aria-label="应用范围">
+              <button id="typeTrack" aria-pressed="true" title="调整本轨默认字体与字号，保留独立设置的句子">整轨</button>
+              <button id="typeCue" aria-pressed="false" title="只改当前这句的字体和字号">仅此句</button>
+            </div>
           </div>
           <div id="textStyles"></div>
+          <label id="layoutScope" class="trackOption" title="勾选后，拖动画面、拉伸四角、调整区域宽高和对齐方式只影响这一句。取消后恢复本轨布局。">
+            <input type="checkbox" id="cueLayout" />本句单独调整位置和拉伸
+          </label>
           <details>
             <summary data-icon="adjustments-horizontal">
               位置、拉伸、描边与透明度<i data-icon="chevron-right"></i>
@@ -246,8 +286,9 @@
             <div id="extraText"></div>
             <button id="resetStretch" data-icon="restore">恢复歌词原比例</button>
           </details>
-          <details>
-            <summary data-icon="layers-intersect">歌词白底<i data-icon="chevron-right"></i></summary>
+          <details id="bandPanel">
+            <summary data-icon="layers-intersect">歌词白底<small class="bandState"></small><i data-icon="chevron-right"></i></summary>
+            <div id="bandActions" class="bandOptions"></div>
             <div id="bandStyles"></div>
           </details>
         </section>
@@ -258,7 +299,7 @@
           <small id="lengthTip"></small>
           <button id="follow" data-icon="refresh">跟随音频时长</button>
           <div class="divider"></div>
-          <h2>背景与灰雾</h2>
+          <h2>画面背景</h2>
           <div class="bgMini">
             <div id="bgPreview"><img id="bgThumb" alt="" hidden /></div>
             <span id="bgCaption"></span>
@@ -267,6 +308,12 @@
               ><button id="original" data-icon="restore">恢复山景</button>
             </div>
           </div>
+          <section class="sceneBand">
+            <div class="row"><h2 data-icon="layers-intersect">歌词底层</h2><small class="bandState"></small></div>
+            <div id="sceneBandActions" class="bandOptions"></div>
+            <div id="sceneBandStyles"></div>
+          </section>
+          <h2>灰雾与背景调整</h2>
           <div id="sceneStyles"></div>
           <small>灰雾只遮住未亮起的头像。姓名和歌词不受影响。</small>
         </section>
@@ -284,6 +331,9 @@
         <span id="time" title="滚轮移动播放头，每格 0.1 秒，Shift 1 秒，Alt 0.01 秒"><b></b><span></span></span><span id="end"></span>
         <div id="now"></div>
         <div class="grow"></div>
+        <button id="chooseClips" title="框选多个片段，拖动边缘一起调整时长。也可以按住 Ctrl 逐个点选" data-icon="select-box" aria-pressed="false">
+          <span>多选片段</span>
+        </button>
         <button id="chooseGroup" title="按歌手与和声选择多条轨道" data-icon="users-group">
           <span id="groupCount">多人编辑</span>
         </button>
@@ -305,6 +355,17 @@
         <button id="lightGroup" data-icon="bulb" class="primary">同步亮起</button>
         <button id="dimGroup" data-icon="bulb-off">熄灭选段</button>
         <button id="leaveGroup" data-icon="x" title="退出多选与选区 (Esc)">退出</button>
+      </div>
+      <div id="clipBar" hidden>
+        <b id="clipCount" data-icon="select-box"></b>
+        <span id="clipHint" role="status"></span>
+        <div class="trimSteps" role="group" aria-label="批量微调结束时间">
+          <button id="clipShorter" data-icon="minus" title="一起缩短 0.1 秒，Shift 1 秒，Alt 0.01 秒">缩短</button>
+          <button id="clipLonger" data-icon="plus" title="一起拉长 0.1 秒，Shift 1 秒，Alt 0.01 秒">拉长</button>
+        </div>
+        <button id="clipSplit" data-icon="scissors" class="primary">一起分割</button>
+        <button id="clipDelete" data-icon="trash" class="danger">删除所选</button>
+        <button id="leaveClips" data-icon="x" title="退出片段多选 (Esc)">退出</button>
       </div>
       <div id="rail">
         <div id="heads">
@@ -419,6 +480,7 @@
       <div class="row fxFooter">
         <button class="link" id="fxReset" data-icon="restore">重置效果</button>
         <div class="grow"></div>
+        <span id="fxCoverTarget" hidden></span>
         <label class="inline" id="fxOverride" hidden><input type="checkbox" id="fxAll" /><span></span></label>
         <select id="fxScope" aria-label="效果应用范围">
           <option value="global">全曲默认</option>
@@ -473,6 +535,7 @@
           <small id="coverTimingHint"></small>
         </section>
         <section class="coverForm" aria-label="文字和背景">
+          <div id="coverTypeNote" data-icon="typography">片头文字独立设置，不影响正片歌词</div>
           <div class="row">
             <label for="coverTitle" id="coverTitleLabel">歌名</label>
             <button class="link" id="coverAutoTitle">跟随歌名</button>
@@ -482,32 +545,50 @@
             </div>
           </div>
           <input id="coverTitle" maxlength="200" placeholder="输入标题" />
+          <div class="inline coverFontRow">
+            <label for="coverFont" id="coverFontLabel">歌名字体</label>
+            <select id="coverFont"></select>
+            <button id="coverLibrary" data-icon="typography">字体库</button>
+          </div>
+          <div class="coverSlider">
+            <label for="coverTitleSize" id="coverTitleSizeLabel">歌名字号</label>
+            <input id="coverTitleSize" type="range" min="2" max="24" step="0.1" />
+            <output for="coverTitleSize"></output>
+            <input id="coverColor" type="color" aria-label="标题颜色" />
+          </div>
+          <div class="coverStyleRow" role="group" aria-labelledby="coverTitleLabel">
+            <button id="coverTitleBold" class="coverBold" aria-pressed="false">加粗</button>
+            <button id="coverTitleItalic" class="coverItalic" aria-pressed="false">斜体</button>
+            <button id="coverTitleEffects" data-icon="adjustments-horizontal" aria-haspopup="dialog">文字效果</button>
+            <button id="coverTitleArt" data-icon="sparkles" aria-haspopup="dialog">艺术字</button>
+          </div>
           <div class="row">
             <label for="coverSubtitle" id="coverSubtitleLabel">歌手名单</label>
             <button class="link" id="coverAutoNames">跟随歌手</button>
           </div>
           <textarea id="coverSubtitle" rows="2" maxlength="4000" placeholder="可换行，也可以留空"></textarea>
           <div class="inline coverFontRow">
-            <label for="coverFont">字体</label>
-            <select id="coverFont"></select
-            ><button id="coverLibrary" data-icon="typography">字体库</button>
+            <label for="coverSubtitleFont" id="coverSubtitleFontLabel">名单字体</label>
+            <select id="coverSubtitleFont"></select>
+            <button id="coverSubtitleLibrary" data-icon="typography">字体库</button>
           </div>
           <div class="coverSlider">
-            <label for="coverTitleSize">标题字号</label>
-            <input id="coverTitleSize" type="range" min="2" max="24" step="0.1" />
-            <output for="coverTitleSize"></output>
-            <input id="coverColor" type="color" aria-label="标题颜色" />
-          </div>
-          <div class="coverSlider">
-            <label for="coverSubtitleSize">副文字号</label>
+            <label for="coverSubtitleSize" id="coverSubtitleSizeLabel">名单字号</label>
             <input id="coverSubtitleSize" type="range" min="1" max="12" step="0.1" />
             <output for="coverSubtitleSize"></output>
             <input id="coverSubtitleColor" type="color" aria-label="副文颜色" />
+          </div>
+          <div class="coverStyleRow" role="group" aria-labelledby="coverSubtitleLabel">
+            <button id="coverSubtitleBold" class="coverBold" aria-pressed="false">加粗</button>
+            <button id="coverSubtitleItalic" class="coverItalic" aria-pressed="false">斜体</button>
+            <button id="coverSubtitleEffects" data-icon="adjustments-horizontal" aria-haspopup="dialog">文字效果</button>
+            <button id="coverSubtitleArt" data-icon="sparkles" aria-haspopup="dialog">艺术字</button>
           </div>
           <div class="row coverPosition">
             <label class="inline"><input id="coverOrnament" type="checkbox" />装饰线</label>
             <small>拖动预览调整位置</small><button id="coverCenter" class="link">文字居中</button>
           </div>
+          <label class="inline coverHideOption"><input id="coverHideLyrics" type="checkbox" />隐藏下方歌词和白底</label>
           <div class="row coverImageRow">
             <b>背景与蒙版</b>
             <div class="grow"></div>
@@ -760,14 +841,31 @@
       </p>
       <h2>从一首歌开始</h2>
       <p>
-        启动和新建工程时画布为空。导入音频后，时间轴自动匹配歌曲时长。可在“人物”里批量导入头像，或设置 0–100 人。打开“姓名样式与位置”，在“姓名字体”下拉菜单顶部点“浏览姓名字体库”。
+        启动和新建工程时，画布只显示一条半透明的歌词白底。导入音频后，时间轴自动匹配歌曲时长。可在“人物”里批量导入头像，或设置 0–100 人。打开“姓名样式与位置”，在“姓名字体”下拉菜单顶部点“浏览姓名字体库”。
       </p>
       <p>
-        到“画面”添加背景。歌词白底默认透明，调高“歌词白底”中的不透明度即可显示。单独拖动头像、姓名、歌词或白底，绿色边框标记人物，金色边框标记歌词。“自动排列”只重排人物，“恢复布局”同时重置歌词位置和白底。
+        到“画面”添加背景。新工程的歌词白底默认横跨全宽，不透明度为 40%。在“歌词底层”可调节或关闭白底，也可以点“用图片”。拖动白底上下移动，拖角改变高度。取消勾选“横跨全宽”后可自由调宽和左右移动。已保存的工程保留原设置。
+      </p>
+      <p>
+        在预览中单独拖动头像、姓名或歌词，绿色边框标记人物，金色边框标记歌词。“自动排列”只重排人物，“恢复布局”同时重置各轨歌词位置和白底。
       </p>
       <h2>画出谁在唱</h2>
       <p>
         在歌手轨拖出亮起区间，拖两端调时间，拖中间平移。也可在播放时按两次标记键。和声小头像跟随主唱，画出紫色区间后独立亮起，清空和声轨恢复跟随。可在“画面”中调整过渡时间。
+      </p>
+      <h2>歌名放大，歌词保持原样</h2>
+      <p>
+        做封面时点“片头片尾”，在片头单独调歌名和歌手名单，在片尾单独调标题和寄语。每项都有独立的字体、字号、颜色、加粗和斜体。勾选“隐藏下方歌词和白底”可避免两层文字重叠，头像仍会跟随音乐亮起。
+      </p>
+      <p>
+        如果歌名已放在金色歌词轨，单击那一块，确认“字体字号”选中“仅此句”，再调字体或字号。独立设置的句子带 T 标记，点“恢复跟随”可清除。点轨道名或切到“整轨”调整本轨默认值，保留已有的独立设置。
+      </p>
+      <h2>多条歌词同时显示</h2>
+      <p>
+        在“歌词”点“加轨”给和声、译文等各建一轨，最多 16 轨。先切到目标轨再导入 LRC，其他轨保留。点“加轨”右边的设置按钮，可以改名、隐藏、删除或沿整个画面上下均分。隐藏的歌词不会导出。
+      </p>
+      <p>
+        选中歌词轨后，按住预览里金色框内的任意位置就能移动，拖四角可拉伸。空轨或两句之间也能直接拖框定位。多轨时点“拖动歌词可移到画面任意位置”展开九宫格。若几行重叠，先点目标轨道名再拖动。按 Esc 取消本次移动。
       </p>
       <h2>选择、移动和删除歌词</h2>
       <p>
@@ -780,7 +878,7 @@
       <h2>拉伸歌词</h2>
       <p>
         暂停后选中歌词，拖预览里的金色角点能分别拉宽、拉高，按住 Shift 拖动保持比例。拖中间移动整句。没有歌词的时刻，拖角调整歌词区域。
-        拉伸对全曲生效，可以在“位置、拉伸、描边与透明度”里精调或恢复原比例。拖动中按 Esc 取消，松手后可按 Ctrl+Z 撤销。
+        默认调整当前整轨。想让歌名独立摆放，在歌词字号下面勾选“本句单独调整位置和拉伸”，再移动文字、拉角或调歌词区域宽高，其他句子会保留原布局。取消勾选可恢复跟随本轨。拖动中按 Esc 取消拉伸，松手后可按 Ctrl+Z 撤销。
       </p>
       <h2>歌词时间联动</h2>
       <p>
@@ -792,14 +890,26 @@
         在画幅旁点“片头片尾”，分别启用两段。默认虚化正在播放的合唱画面，歌名和名单保持清晰。片尾可点“挑战成功”或“挑战失败”，也可填写其他文字。取消勾选“渐黑”可将结果保留到最后一帧。
       </p>
       <p>
+        在对应字号下点“艺术字”试用预设，切到“文字效果”可细调渐变、描边、质感、发光、字距和入场动画。点“播放预览”看整段封面，点“对比原样”看改动。先点“应用效果”，再点“应用设置”。“重置效果”只还原当前这组文字的效果和颜色。
+      </p>
+      <p>
         拖动预览可移动文字，双击居中。应用后，拖动时间轴首尾的色块可调整时长，点击可重新编辑。两段都在原视频时长内，不改变音乐、歌词和亮起时间。
       </p>
       <h2>歌词效果和艺术字</h2>
       <p>
         在金色轨道选一句，打开“文字效果”微调，或从“艺术字”里搜索样式、按分类浏览。点星标收藏，点“刷新”同步
         GitHub
-        艺术字库。可在“文字效果”的“质感”页微调金属高光、三色渐变和纹样。播放本句可预览动效。选择“全曲默认”或“仅选中这句”再应用。独立样式的歌词带
-        ✦ 标记，可恢复跟随全曲。字体、字号和位置在全曲共享。
+        艺术字库。可在“文字效果”的“质感”页微调金属高光、三色渐变和纹样。播放本句可预览动效。选择本轨默认效果或“仅选中这句”再应用。独立效果的歌词带 ✦ 标记，点“恢复跟随本轨”只清除这句的独立效果，保留单独设置的字体字号。
+      </p>
+      <h2>多选片段与锁定轨道</h2>
+      <p>
+        点“多选片段”或按 V，在空白处拖框，跨轨选中歌手、和声和歌词。按住 Shift 可从片段上开始框选，按住 Ctrl 逐个点选可增减。拖任一选中段的左端或右端一起调整，拖中间一起移动。遇到未选的相邻段时会停下。
+      </p>
+      <p>
+        “缩短”和“拉长”每次改结束时间 0.1 秒，按住 Shift 为 1 秒，Alt 为 0.01 秒。按 S 分割播放头穿过的已选片段，按 Delete 删整段。Esc 取消拖动或退出多选，Ctrl+Z 一次撤销整组操作。
+      </p>
+      <p>
+        点轨道最左侧的小锁保护时间轴，批量操作会跳过锁定轨。再次点击可解锁。锁定状态随工程保存，播放和导出照常。
       </p>
       <h2>多人同步</h2>
       <p>

@@ -26,11 +26,17 @@ runEditor(async ({ app, page, dir, idle, history, shot }) => {
       const c = $('stage');
       const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height);
       const colors = new Uint32Array(pixels.data.buffer);
-      return !dirty && !media && !bytes && !p.background && !p.band.opacity &&
+      const middle = colors[Math.floor(c.height / 2) * c.width];
+      return !dirty && !media && !bytes && !p.background && p.band.opacity === 40 && p.band.fullWidth &&
         !p.intro.enabled && !p.outro.enabled && !count() && p.rows.length === 1 && !p.rows[0].length &&
         t === 0 && row === 0 && idx === -1 && !selectedLayer &&
-        pixels.data[3] === 255 && colors.every((pixel) => pixel === colors[0]);
-    }), 'Empty canvas and project state expected');
+        pixels.data[3] === 255 && middle !== colors[0] &&
+        colors.every((pixel, i) => pixel === colors[Math.floor(i / c.width) * c.width]);
+    }), 'The white band should be the only visible content on an empty canvas');
+    for (const toggle of ['bandToggle', 'sceneBandToggle']) {
+      assert.equal(await page.getAttribute('#' + toggle, 'aria-pressed'), 'true');
+      assert.equal(await page.textContent('#' + toggle), '关闭白底');
+    }
   };
   const pathForDialogs = (file) => app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath });
@@ -51,10 +57,13 @@ runEditor(async ({ app, page, dir, idle, history, shot }) => {
   await fresh();
   await page.mouse.move(1, 1);
   await shot('blank-start');
+  await page.click('#stage', { position: { x: 12, y: 12 } });
+  assert(await page.isVisible('#scene'));
+  await click('sceneBandToggle');
   await page.locator('#stage').hover();
   assert(!(await page.isVisible('#highlight')), 'A fully transparent band should not intercept the canvas');
-  await page.click('#stage');
-  assert(await page.isVisible('#scene'));
+  await history();
+  assert.equal(await page.evaluate(() => p.band.opacity), 40);
   await click('original');
   await idle();
   assert(await page.evaluate(() => p.background === Stage.defaults().background));
@@ -70,7 +79,7 @@ runEditor(async ({ app, page, dir, idle, history, shot }) => {
   await page.keyboard.press('Control+n');
   await click('actionOk');
   await fresh();
-  console.log('Real startup, empty pixels, background controls, undo, cancelled and confirmed Ctrl+N passed.');
+  console.log('Real startup, full-width white band, background controls, undo, cancelled and confirmed Ctrl+N passed.');
 
   await pathForDialogs(project);
   await fileAction(page, 'saveAs');
@@ -120,7 +129,9 @@ runEditor(async ({ app, page, dir, idle, history, shot }) => {
   await page.locator('#name').blur();
   await page.click('[data-tab=scene]');
   await chooseFiles('background', icon);
-  const look = await page.evaluate(() => [p.people, p.background]);
+  await click('sceneBandToggle');
+  const look = await page.evaluate(() => [p.people, p.background, p.band.opacity]);
+  assert.equal(look[2], 0);
   await pathForDialogs(template);
   await fileAction(page, 'template');
   await idle();
@@ -131,7 +142,7 @@ runEditor(async ({ app, page, dir, idle, history, shot }) => {
   await fresh();
   await fileAction(page, 'open');
   await idle();
-  assert.deepEqual(await page.evaluate(() => [p.people, p.background]), look);
+  assert.deepEqual(await page.evaluate(() => [p.people, p.background, p.band.opacity]), look);
   assert.deepEqual(await page.evaluate(() => p.rows), [[], [], lyrics]);
   assert(await page.evaluate(() => !!media && p.duration === 2.5));
   await page.reload();
@@ -139,7 +150,7 @@ runEditor(async ({ app, page, dir, idle, history, shot }) => {
   await pathForDialogs(template);
   await fileAction(page, 'open');
   await idle();
-  assert.deepEqual(await page.evaluate(() => [p.people, p.background]), look);
+  assert.deepEqual(await page.evaluate(() => [p.people, p.background, p.band.opacity]), look);
   assert.deepEqual(await page.evaluate(() => p.rows), [[], [], []]);
   assert(await page.evaluate(() => !media && !p.audioName));
   console.log('Empty save/reopen, first lyrics, audio duration, LRC, batch portraits, project, reload and template passed.');

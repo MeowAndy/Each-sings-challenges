@@ -159,6 +159,57 @@ const Intervals = (() => {
     return { ...times, delta: (ms(times.a) - ms(a)) / 1000 };
   }
 
-  return Object.freeze({ edit, move, retimeLyric, lyricRange, moveLyricRange });
+  // Compute one safe displacement for every selected edge, using the original
+  // rows. Only indices in the selection may change. Shared cuts form a chain:
+  // stretch its outer endpoints and redistribute time between the cuts.
+  function clipEdit(rows, duration, mode) {
+    if (!['move', 'start', 'end'].includes(mode)) throw new RangeError('未知的片段操作。');
+    let low = -Infinity, high = Infinity;
+    const chains = [];
+    for (const { id, clips, indices } of rows) {
+      const picked = [...new Set(indices)].sort((a, b) => a - b);
+      for (let j = 0; j < picked.length; j++) {
+        const first = picked[j];
+        while (picked[j + 1] === picked[j] + 1 &&
+            (mode === 'move' || ms(clips[picked[j]].b) === ms(clips[picked[j + 1]].a))) j++;
+        const last = picked[j];
+        const a = ms(clips[first].a), b = ms(clips[last].b);
+        const before = first > 0 ? ms(clips[first - 1].b) : 0;
+        // A shortened project can already hide part of the final clip.
+        const after = Math.min(ms(clips[last + 1]?.a ?? 86400), Math.max(b, ms(duration)));
+        const parts = clips.slice(first, last + 1).map((clip) => {
+          const start = ms(clip.a), end = ms(clip.b);
+          return { start, end, min: Math.min(100, end - start) };
+        });
+        const min = parts.reduce((length, part) => length + part.min, 0);
+        low = Math.max(low, mode === 'end' ? min - (b - a) : before - a);
+        high = Math.min(high, mode === 'start' ? b - a - min : after - b);
+        chains.push({ id, first, a, b, parts, min });
+      }
+    }
+    return (seconds) => {
+      const shift = Math.max(low, Math.min(high, Math.round(seconds * 1000)));
+      const changes = [];
+      for (const { id, first, a, b, parts, min } of chains) {
+        const left = mode === 'end' ? a : a + shift;
+        const right = mode === 'start' ? b : b + shift;
+        let total = 0, cursor = left;
+        for (const [k, part] of parts.entries()) {
+          if (mode === 'move') {
+            changes.push({ id, index: first + k, a: (part.start + shift) / 1000, b: (part.end + shift) / 1000 });
+            continue;
+          }
+          total += part.min;
+          const fraction = b - a === min ? (part.end - a) / (b - a) : (part.end - a - total) / (b - a - min);
+          const end = left + total + Math.round(fraction * (right - left - min));
+          changes.push({ id, index: first + k, a: cursor / 1000, b: end / 1000 });
+          cursor = end;
+        }
+      }
+      return { delta: shift / 1000, changes };
+    };
+  }
+
+  return Object.freeze({ edit, move, retimeLyric, lyricRange, moveLyricRange, clipEdit });
 })();
 if (typeof module !== 'undefined') module.exports = Intervals;

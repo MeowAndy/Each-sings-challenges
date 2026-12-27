@@ -1,6 +1,7 @@
 'use strict';
 const Model = (() => {
   const MAX_PEOPLE = 100;
+  const MAX_LYRIC_TRACKS = 16;
   const ratios = ['4:3', '16:9', '9:16', '1:1'];
   const clamp = (v, l, h) => Math.max(l, Math.min(h, v));
   const round = (v) => Math.round(v * 1000) / 1000;
@@ -26,6 +27,7 @@ const Model = (() => {
   function singer(i, art, name = '歌手 ' + (i + 1)) {
     return {
       name,
+      locked: false,
       art: art.avatars[i % art.avatars.length],
       opacity: 100,
       nameSize: 3.7,
@@ -95,9 +97,91 @@ const Model = (() => {
   }
   function resetLayout(p) {
     arrange(p);
-    Object.assign(p.lyric, { x: 50, y: 50, width: 92, height: 25, stretchX: 100, stretchY: 100 });
-    Object.assign(p.band, { x: 50, y: 50, w: 100, h: 24 });
+    Object.assign(p.band, { x: 50, y: 50, w: 100, h: 24, fullWidth: true });
+    arrangeLyrics(p);
+    for (const { style } of lyricTracks(p))
+      Object.assign(style, { width: 92, height: 25, stretchX: 100, stretchY: 100 });
     return p;
+  }
+
+  // Keep the original row in its legacy slot. Extra captions have their own
+  // appearance and cues, independent of changes to the number of singers.
+  function lyricTracks(p) {
+    return [{ style: p.lyric, clips: p.rows[p.people.length] }, ...(p.extraLyrics || [])];
+  }
+  function bandRegion(band) {
+    const { x, y, w, h, fullWidth } = band;
+    return { x: fullWidth ? 50 : x, y, w: fullWidth ? 100 : w, h };
+  }
+  // Captions use video coordinates. The backing strip is a separate visual
+  // layer: no add, remove or layout operation reads its bounds.
+  function arrangeLyrics(p) {
+    const tracks = lyricTracks(p);
+    tracks.forEach(({ style }, i) => Object.assign(style, {
+      x: 50, y: round((i + 0.5) * 100 / tracks.length),
+    }));
+  }
+  function newLyricY(p, tracks) {
+    // Use a familiar lower/upper title position first. If one is occupied,
+    // put only the new track into a free gap. Existing rows never move.
+    const [w, h] = size(p.ratio, 1000);
+    const unit = Math.min(w, h) / h;
+    const occupied = [];
+    for (const u of p.people) {
+      const diameter = u.size * unit;
+      if (u.opacity) occupied.push([u.y, diameter / 2]);
+      if (u.name && u.nameOpacity) {
+        const offset = diameter * 0.575 + u.nameSize * unit * 0.6;
+        occupied.push([u.y + u.dy + (u.nameSide === 'bottom' ? offset : -offset), u.nameSize * unit * 0.61]);
+      }
+      if (u.harmony?.opacity) {
+        const h = u.harmony;
+        occupied.push([u.y + h.dy + (h.corner.startsWith('t') ? -0.31 : 0.31) * diameter, diameter * h.size / 200]);
+      }
+    }
+    const distance = (y) => Math.min(...tracks.map(({ style }) => Math.abs(style.y - y)));
+    const space = (y) => Math.min(distance(y) - 4 * unit,
+      ...occupied.map(([center, half]) => Math.abs(center - y) - half));
+    for (const y of [82, 18, 64, 36, 50])
+      if (distance(y) >= 12 && space(y) >= 3.7 * unit) return y;
+    let best = 50;
+    for (let y = 5; y <= 95; y++)
+      if (distance(y) > 3 && (distance(best) <= 3 || space(y) > space(best))) best = y;
+    return best;
+  }
+  function addLyricTrack(p) {
+    const tracks = lyricTracks(p), n = tracks.length;
+    if (n >= MAX_LYRIC_TRACKS) throw new RangeError('最多可添加 ' + MAX_LYRIC_TRACKS + ' 条歌词轨。');
+    const used = new Set(tracks.map(({ style }) => style.trackName));
+    let suffix = n + 1;
+    let trackName = n === 1 ? '和声' : '歌词 ' + suffix;
+    while (used.has(trackName)) trackName = '歌词 ' + suffix++;
+    const style = {
+      ...copyStyle(p.lyric), trackName, hidden: false, locked: false, stretchX: 100, stretchY: 100,
+      x: 50, y: newLyricY(p, tracks), width: 92, height: 25, align: 'center',
+      size: Math.min(5.4, p.lyric.size), opacity: p.lyric.opacity || 100,
+    };
+    style.fx ??= lyricEffects({});
+    p.extraLyrics.push({ style, clips: [] });
+    return n;
+  }
+  function removeLyricTrack(p, index) {
+    if (!p.extraLyrics.length || !Number.isInteger(index) || index < 0 || index > p.extraLyrics.length)
+      throw new RangeError('请至少保留一条歌词轨。');
+    if (index === 0) {
+      const next = p.extraLyrics.shift();
+      p.lyric = next.style;
+      p.rows[p.people.length] = next.clips;
+    } else p.extraLyrics.splice(index - 1, 1);
+  }
+  function clearTiming(p) {
+    p.rows = Array.from({ length: p.people.length + 1 }, () => []);
+    for (const track of p.extraLyrics) track.clips = [];
+    for (const { style } of lyricTracks(p)) style.locked = false;
+    for (const person of p.people) {
+      person.locked = false;
+      if (person.harmony) Object.assign(person.harmony, { clips: [], locked: false });
+    }
   }
   // When the existing singers are locked in place, a new grid slot can
   // coincide with an old one. Fit new portraits into remaining gaps instead.
@@ -185,6 +269,7 @@ const Model = (() => {
     if (!u.harmony) {
       const art = Stage.defaults().avatars;
       u.harmony = {
+        locked: false,
         art: art[(i + 1) % art.length],
         name: '和声 ' + (i + 1),
         corner: u.nameSide === 'top' ? 'br' : 'tr',
@@ -210,10 +295,14 @@ const Model = (() => {
       autoTitle: intro,
       autoNames: intro,
       font: 'ESCNotoSansSC',
+      subtitleFont: 'ESCNotoSansSC',
+      hideLyrics: false,
       titleSize: 10,
       subtitleSize: 4,
       color: '#fff8e7',
       subtitleColor: '#eee2c8',
+      titleStyle: null,
+      subtitleStyle: null,
       x: 50,
       y: 50,
       shade: '#0e1c26',
@@ -238,6 +327,41 @@ const Model = (() => {
       subtitle = [...new Set(names.map((name) => name?.trim()).filter(Boolean))].join(' · ');
     }
     return { title, subtitle };
+  }
+  // Keep color and font in their existing fields for older readers. A null
+  // style uses the original cover painter, down to its spacing and shadow.
+  function coverDefaults(line) {
+    const heading = line === 'title';
+    return {
+      stroke: 0, strokeColor: '#182435', opacity: 100,
+      fx: lyricEffects({
+        motion: 'none', weight: heading ? 600 : 400,
+        tracking: heading ? 10 : 6, leading: heading ? 134 : 157,
+        shadowColor: '#030c18', shadowOpacity: 50, blur: 13, shadowY: 4.5,
+      }),
+    };
+  }
+  function coverStyle(card, line) {
+    const style = card[line + 'Style'];
+    return {
+      font: line === 'title' ? card.font : card.subtitleFont || card.font,
+      color: line === 'title' ? card.color : card.subtitleColor,
+      ...(style ? copyStyle(style) : coverDefaults(line)),
+    };
+  }
+  function coverStylePatch(line, { color, stroke, strokeColor, opacity, fx }) {
+    const style = { stroke, strokeColor, opacity, fx: lyricEffects(fx) };
+    return {
+      [line === 'title' ? 'color' : 'subtitleColor']: color,
+      [line + 'Style']: JSON.stringify(style) === JSON.stringify(coverDefaults(line)) ? null : style,
+    };
+  }
+  function copyCover(card) {
+    return {
+      ...card,
+      titleStyle: card.titleStyle ? copyStyle(card.titleStyle) : null,
+      subtitleStyle: card.subtitleStyle ? copyStyle(card.subtitleStyle) : null,
+    };
   }
   // Reach the final state (result or black) even at the minimum export rate.
   const finalFrame = 1 / 24;
@@ -283,6 +407,24 @@ const Model = (() => {
       black: outro.fade ? smooth(1 - (outro.b - outro.hold - time) / outro.fade) : 0,
     };
   }
+  // Both text layers share the card's clock but can use different animations.
+  // Stop the sweep before the final fade. Even a short, all-fade card gets
+  // at least half of its visible time to show lettering.
+  function coverMotions(p, side, text) {
+    const card = p[side];
+    const motions = [];
+    for (const line of ['title', 'subtitle']) {
+      const style = card?.[line + 'Style'];
+      const fx = style?.fx;
+      if (!card?.enabled || !style?.opacity || !fx?.motion || fx.motion === 'none') continue;
+      text ??= coverText(p, side);
+      const { a, b, fade, hold } = coverTiming(p, side);
+      const clip = { a, b: Math.max((a + b - hold) / 2, b - hold - fade), text: text[line].trim() };
+      const span = motionSpan(clip, fx);
+      if (span) motions.push({ line, clip, fx, span });
+    }
+    return motions;
+  }
   function create(demo = false) {
     const art = demo ? Stage.defaults() : null;
     const p = {
@@ -301,11 +443,19 @@ const Model = (() => {
       bgY: 0,
       fog: 68,
       fadeMs: 180,
-      band: { x: 50, y: 50, w: 100, h: 24, color: '#ffffff', opacity: demo ? 32 : 0 },
+      band: {
+        x: 50, y: 50, w: 100, h: 24, color: '#ffffff', opacity: demo ? 32 : 40,
+        fullWidth: true, image: '', savedOpacity: 40,
+      },
+      extraLyrics: [],
       lyric: {
+        trackName: '主唱',
+        hidden: false,
+        locked: false,
         x: 50,
         y: 50,
         size: 6.6,
+        freeX: false,
         font: '楷体',
         color: '#fff6d9',
         opacity: 100,
@@ -460,7 +610,20 @@ const Model = (() => {
     return result;
   }
   function copyClip(c) {
-    return c.style ? { ...c, style: copyStyle(c.style) } : { ...c };
+    const clip = { ...c };
+    if (c.style) clip.style = copyStyle(c.style);
+    if (c.typography) clip.typography = { ...c.typography };
+    if (c.layout) clip.layout = { ...c.layout };
+    return clip;
+  }
+  function cueLayout({ x, y, width, height, align, stretchX, stretchY, freeX }) {
+    return { x, y, width, height, align, stretchX, stretchY, freeX };
+  }
+  // Font and point size have an independent scope from word art. Applying an
+  // effect to a full track must leave a title's local type settings untouched.
+  function cueStyle(style, clip) {
+    return clip?.style || clip?.typography || clip?.layout
+      ? { ...style, ...clip.style, ...clip.typography, ...clip.layout } : style;
   }
   function motionSpan(clip, fx) {
     if (!clip.text || !fx?.motion || fx.motion === 'none') return 0;
@@ -478,13 +641,16 @@ const Model = (() => {
   function copy(p) {
     return {
       ...p,
-      intro: p.intro ? { ...p.intro } : newCover('intro'),
-      outro: p.outro ? { ...p.outro } : newCover('outro'),
+      intro: p.intro ? copyCover(p.intro) : newCover('intro'),
+      outro: p.outro ? copyCover(p.outro) : newCover('outro'),
       people: p.people.map((v) => ({
         ...v,
         harmony: v.harmony ? { ...v.harmony, clips: v.harmony.clips.map((c) => ({ ...c })) } : null,
       })),
       lyric: copyStyle(p.lyric),
+      extraLyrics: (p.extraLyrics || []).map(({ style, clips }) => ({
+        style: copyStyle(style), clips: clips.map(copyClip),
+      })),
       band: { ...p.band },
       rows: p.rows.map((r) => r.map(copyClip)),
     };
@@ -534,8 +700,9 @@ const Model = (() => {
         if (typeof dest[k] === 'object') continue;
         // Earlier cards tinted sharp footage and always faded to black.
         if (cover && v === undefined && k === 'blur') v = 0;
-        if (cover && v === undefined && k === 'fadeBlack') continue;
-        if (v === undefined && ['nameSide', 'width', 'height', 'stretchX', 'stretchY', 'fadeMs', 'volume', 'muted'].includes(k))
+        if (cover && v === undefined && (k === 'fadeBlack' || k === 'hideLyrics')) continue;
+        if (cover && v === undefined && k === 'subtitleFont') v = src.font;
+        if (v === undefined && ['locked', 'freeX', 'nameSide', 'width', 'height', 'stretchX', 'stretchY', 'fadeMs', 'volume', 'muted'].includes(k))
           continue;
         check(typeof v === typeof dest[k]);
         if (typeof v === 'number') {
@@ -574,27 +741,60 @@ const Model = (() => {
     p.fadeMs = 0; // Projects saved before fades were introduced used hard cuts.
     take(input, p);
     for (const side of ['intro', 'outro']) {
-      if (input[side] !== undefined) take(input[side], p[side], true);
+      if (input[side] === undefined) continue;
+      take(input[side], p[side], true);
+      for (const key of ['titleStyle', 'subtitleStyle']) {
+        const style = input[side][key];
+        if (style == null) continue;
+        const appearance = { stroke: 0, strokeColor: '', opacity: 100 };
+        take(style, appearance);
+        check(appearance.stroke <= 2);
+        p[side][key] = { ...appearance, fx: savedEffects(style.fx) };
+      }
     }
     check(ratios.includes(p.ratio));
     resize(p, n);
-    take(input.lyric, p.lyric);
-    if (input.lyric.fx !== undefined) p.lyric.fx = savedEffects(input.lyric.fx);
-    check(['left', 'center', 'right'].includes(p.lyric.align));
-    take(input.band, p.band);
+    function readLyricStyle(src, dest) {
+      check(src && typeof src === 'object' && !Array.isArray(src));
+      take({ trackName: '主唱', hidden: false, ...src }, dest);
+      if (src.fx !== undefined) dest.fx = savedEffects(src.fx);
+      check(['left', 'center', 'right'].includes(dest.align) && dest.trackName.length <= 24);
+      return dest;
+    }
+    const defaultStyle = { ...p.lyric };
+    readLyricStyle(input.lyric, p.lyric);
+    const band = input.band;
+    check(band && typeof band === 'object' && !Array.isArray(band));
+    take({
+      fullWidth: band.w === 100 && band.x === 50, image: '', savedOpacity: 40, ...band,
+    }, p.band);
+    check(p.band.savedOpacity > 0);
     function clips(list, lyrics = false) {
       check(Array.isArray(list) && list.length < 20000);
       let end = 0;
-      return list.map(({ a, b, text, style }) => {
+      return list.map(({ a, b, text, style, typography, layout }) => {
         check(Number.isFinite(a) && a >= end && Number.isFinite(b) && b > a && b <= 86400);
         end = b;
         if (!lyrics) return { a, b };
         check(typeof text === 'string' && text.length <= 500);
-        if (style === undefined) return { a, b, text };
+        const line = { a, b, text };
+        if (typography !== undefined) {
+          const type = { font: '', size: 1 };
+          take(typography, type);
+          check(type.font.trim().length && type.size >= 1 && type.size <= 100);
+          line.typography = type;
+        }
+        if (layout !== undefined) {
+          const position = cueLayout(defaultStyle);
+          take(layout, position);
+          check(['left', 'center', 'right'].includes(position.align));
+          line.layout = position;
+        }
+        if (style === undefined) return line;
         const appearance = { color: '', stroke: 0, strokeColor: '', opacity: 100 };
         take(style, appearance);
         check(appearance.stroke <= 2);
-        return { a, b, text, style: { ...appearance, fx: savedEffects(style.fx) } };
+        return { ...line, style: { ...appearance, fx: savedEffects(style.fx) } };
       });
     }
     p.people.forEach((u, i) => {
@@ -609,6 +809,13 @@ const Model = (() => {
       }
     });
     p.rows = input.rows.map((list, i) => clips(list, i === n));
+    if (input.extraLyrics !== undefined) {
+      check(Array.isArray(input.extraLyrics) && input.extraLyrics.length < MAX_LYRIC_TRACKS);
+      p.extraLyrics = input.extraLyrics.map((track) => {
+        check(track && typeof track === 'object' && !Array.isArray(track));
+        return { style: readLyricStyle(track.style, { ...defaultStyle }), clips: clips(track.clips, true) };
+      });
+    }
     return p;
   }
   // Fade only inside the selected interval. Abutting clips are continuous
@@ -633,10 +840,14 @@ const Model = (() => {
     if (card) {
       if (card.black === 1) return false;
       if (card.alpha < 1 || card.black > 0) return true;
+      if (coverMotions(p, card.side).some(({ clip, span }) => time < clip.a + span)) return true;
       if (opaque(p[card.side])) return false;
     }
-    const cue = p.rows[p.people.length].find((c) => c.a <= time && time < c.b);
-    if (cue && time < cue.a + motionSpan(cue, cue.style?.fx || p.lyric.fx)) return true;
+    for (const { style, clips } of lyricTracks(p)) {
+      if (style.hidden) continue;
+      const cue = clips.find((c) => c.a <= time && time < c.b);
+      if (cue && time < cue.a + motionSpan(cue, cue.style?.fx || style.fx)) return true;
+    }
     if (!p.fadeMs || !p.fog) return false;
     const moving = (clips) => {
       const i = clips.findIndex((c) => c.a <= time && time < c.b);
@@ -680,14 +891,16 @@ const Model = (() => {
       visit(p.rows[i], true);
       if (u.harmony) visit(u.harmony.clips, true);
     });
-    const lyrics = p.rows[p.people.length];
-    visit(lyrics, false);
-    for (const cue of lyrics) {
-      if (cue.a >= p.duration) break;
-      const span = motionSpan(cue, cue.style?.fx || p.lyric.fx);
-      if (span) {
-        ramp(cue.a, cue.a + span);
-        add(cue.a + span);
+    for (const { style, clips } of lyricTracks(p)) {
+      if (style.hidden) continue;
+      visit(clips, false);
+      for (const cue of clips) {
+        if (cue.a >= p.duration) break;
+        const span = motionSpan(cue, cue.style?.fx || style.fx);
+        if (span) {
+          ramp(cue.a, cue.a + span);
+          add(cue.a + span);
+        }
       }
     }
     // Do not export invisible singer fades or karaoke frames under a static
@@ -707,6 +920,13 @@ const Model = (() => {
       function transition(start, end) {
         ramp(start, end);
         add(end);
+      }
+      // Add lettering after pruning hidden background frames on opaque cards.
+      for (const side of ['intro', 'outro']) {
+        for (const { clip, span } of coverMotions(p, side)) {
+          add(clip.a);
+          transition(clip.a, clip.a + span);
+        }
       }
       if (intro) transition(intro.b - intro.fade, intro.b);
       if (outro) {
@@ -752,7 +972,7 @@ const Model = (() => {
     if (Math.abs(w - box.w) > 0.0001) {
       // A left/right aligned lyric is anchored to the edge of its wrapping
       // area. Translate its visible center back to the stored area center.
-      const anchor = region ? 0 : style.align === 'left' ? -0.5 : style.align === 'right' ? 0.5 : 0;
+      const anchor = region || style.freeX ? 0 : style.align === 'left' ? -0.5 : style.align === 'right' ? 0.5 : 0;
       const x = fixedX + sx * w / 2 - anchor * (W * style.width / 100 - w);
       result.x = clamp(round(100 * x / W), 0, 100);
       result[region ? 'width' : 'stretchX'] = clamp(round(100 * w / baseW), min, max);
@@ -782,13 +1002,26 @@ const Model = (() => {
   }
   return {
     MAX_PEOPLE,
+    MAX_LYRIC_TRACKS,
+    lyricTracks,
+    bandRegion,
+    addLyricTrack,
+    removeLyricTrack,
+    arrangeLyrics,
+    clearTiming,
     newCover,
+    copyCover,
+    coverStyle,
+    coverStylePatch,
+    coverMotions,
     coverText,
     coverTiming,
     coverAt,
     lyricDefaults,
     lyricEffects,
     lyricProgress,
+    cueStyle,
+    cueLayout,
     resizeLyric,
     copyClip,
     create,

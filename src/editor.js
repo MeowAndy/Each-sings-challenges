@@ -9,25 +9,35 @@ const $ = (id) => document.getElementById(id),
 const { clamp, round, fmt } = Model;
 const count = () => p.people.length;
 const slot = (i) => (count() === 8 ? (i < 4 ? '上' : '下') + ((i % 4) + 1) : String(i + 1).padStart(2, '0'));
-const isHarmony = (i) => i > count();
-const owner = (i) => (isHarmony(i) ? i - count() - 1 : i);
-const harmonyRow = (i) => count() + 1 + i;
-const listFor = (i, project = p) =>
-  isHarmony(i) ? project.people[owner(i)]?.harmony?.clips : project.rows[i];
+// Row ids are local to a project snapshot. Person slots, lyric tracks and
+// harmony slots have disjoint ranges, even after a roster edit or undo.
+const lyricCount = (project = p) => 1 + project.extraLyrics.length;
+const lyricRow = () => count() + lyricIndex;
+const lyricStyle = (index = lyricIndex, project = p) => index ? project.extraLyrics[index - 1].style : project.lyric;
+const isLyricRow = (i) => i >= count() && i < count() + lyricCount();
+const isHarmony = (i) => i >= count() + lyricCount();
+const owner = (i) => (isHarmony(i) ? i - count() - lyricCount() : i);
+const harmonyRow = (i) => count() + lyricCount() + i;
+function listFor(i, project = p) {
+  const n = project.people.length;
+  if (i <= n) return project.rows[i];
+  if (i < n + lyricCount(project)) return project.extraLyrics[i - n - 1].clips;
+  return project.people[i - n - lyricCount(project)]?.harmony?.clips;
+}
+const rowInfo = (i) => isLyricRow(i) ? lyricStyle(i - count()) : isHarmony(i) ? p.people[owner(i)]?.harmony : p.people[i];
+const locked = (i) => !!rowInfo(i)?.locked;
 function allRows() {
-  const order = [count()];
+  const order = Array.from({ length: lyricCount() }, (_, i) => count() + i);
   for (let i = 0; i < count(); i++) {
     order.push(i);
     if (p.people[i].harmony) order.push(harmonyRow(i));
   }
   return order;
 }
-function clearTiming(q) {
-  q.rows = Array.from({ length: q.people.length + 1 }, () => []);
-  for (const person of q.people) if (person.harmony) person.harmony.clips = [];
-}
 let p = Model.create(),
   t = 0,
+  lyricIndex = 0,
+  localType = false,
   row = 0,
   idx = -1,
   person = 0,
@@ -55,7 +65,8 @@ let past = [],
 const selected = () => listFor(row)?.[idx];
 const active = (i, v = t) => listFor(i)?.find((c) => c.a <= v && v < c.b);
 const display = (i) =>
-  isHarmony(i) ? p.people[owner(i)].harmony.name || '和声' : p.people[i]?.name || slot(i);
+  isLyricRow(i) ? rowInfo(i).trackName.trim() || '歌词 ' + (i - count() + 1) :
+  isHarmony(i) ? rowInfo(i).name || '和声' : p.people[i]?.name || slot(i);
 const hasDialog = () => !!document.querySelector('dialog[open]');
 function note(s) {
   clearTimeout(tipTimer);
@@ -130,9 +141,12 @@ function snapshot(project = Model.copy(p)) {
     t,
     person,
     row,
+    lyricIndex,
+    localType,
     idx,
     selectedLayer,
     group: Group.snapshot(),
+    clips: ClipSelection.snapshot(),
     panel: document.querySelector('[data-tab].active')?.dataset.tab || 'people',
   };
 }
@@ -189,7 +203,8 @@ async function undo(redo = false) {
     }
     p = state.project;
     Group.restore(state.group);
-    ({ person, row, idx, selectedLayer } = state);
+    ClipSelection.restore(state.clips);
+    ({ person, row, idx, selectedLayer, lyricIndex, localType } = state);
     t = clamp(state.t, 0, p.duration);
     if (media) media.player.currentTime = Math.min(t, media.duration);
     if (!listFor(row)) row = person;
@@ -208,24 +223,31 @@ function tab(id) {
     $(b.dataset.tab).hidden = b.dataset.tab !== id;
   });
 }
-function choose(i, c, selectionOnly = false) {
+function choose(i, c, selectionOnly = false, oneLine = selectionOnly) {
   if (!listFor(i)) return;
   editingNode = null;
+  ClipSelection.reset();
   Group.focus(i);
   if (i !== row) marker = null;
   row = i;
   idx = listFor(i).indexOf(c);
-  selectedLayer = i === count() ? 'lyric' : isHarmony(i) ? 'harmonies' : 'avatars';
-  if (i !== count()) {
+  // A direct click targets that line, while selecting the track header or
+  // panel edits the track default. Switching scope alone is not an edit.
+  localType = isLyricRow(i) && !!c && !locked(i) && oneLine;
+  selectedLayer = isLyricRow(i) ? 'lyric' : isHarmony(i) ? 'harmonies' : 'avatars';
+  if (!isLyricRow(i)) {
     person = owner(i);
     tab('people');
-  } else tab('lyrics');
+  } else {
+    lyricIndex = i - count();
+    tab('lyrics');
+  }
   sync();
   drawRows(selectionOnly);
   paint(true);
 }
 function selectRow(i) {
-  if (!count() && i !== count()) {
+  if (!count() && !isLyricRow(i)) {
     tab('people');
     return;
   }
@@ -244,6 +266,7 @@ function revealRow(i) {
   if (lane.offsetTop < sc.scrollTop + pinned) sc.scrollTop = lane.offsetTop - pinned;
   else if (lane.offsetTop + lane.offsetHeight > sc.scrollTop + sc.clientHeight)
     sc.scrollTop = lane.offsetTop + lane.offsetHeight - sc.clientHeight;
+  if (isLyricRow(i)) return;
   const item = $('members').children[owner(i)],
     box = $('members');
   if (item) {
@@ -289,7 +312,7 @@ const fonts = [
 ];
 function controls(id, getter, items) {
   for (const [key, label, min, max, step = 1] of items) {
-    const target = () => getter(key);
+    const target = (write = false) => getter(key, write);
     const wrap = el('label', 'adjust'),
       options = Array.isArray(min),
       type = options ? 'select' : min === 'color' ? 'color' : 'range';
@@ -317,7 +340,7 @@ function controls(id, getter, items) {
     bindings.push(() => {
       const obj = target();
       if (!obj) return;
-      const v = obj[key];
+      const v = obj === p.band && ['x', 'w'].includes(key) ? Model.bandRegion(obj)[key] : obj[key];
       input.value = v;
       update(v);
     });
@@ -328,6 +351,7 @@ function controls(id, getter, items) {
             nameStyles: 'names',
             harmonyStyles: 'harmonies',
             bandStyles: 'band',
+            sceneBandStyles: 'band',
             textStyles: 'lyric',
             extraText: 'lyric',
             sceneStyles: null,
@@ -340,7 +364,16 @@ function controls(id, getter, items) {
     });
     trackInput(input, (v) => {
       selectedLayer = layer;
-      target()[key] = type === 'range' ? Number(v) : v;
+      target(true)[key] = type === 'range' ? Number(v) : v;
+      if (layer === 'lyric' && (key === 'x' || key === 'y')) {
+        if (key === 'x') target().freeX = true;
+        CaptionTools.syncPosition();
+      }
+      if (target() === p.band) {
+        if (key === 'opacity' && +v > 0) p.band.savedOpacity = +v;
+        for (const f of bindings) f();
+        CaptionTools.syncBand();
+      }
       if (key === 'corner') {
         target().dx = target().dy = 0;
         for (const f of bindings) f();
@@ -361,6 +394,7 @@ async function roster(change, index, harmony = false) {
     remember();
     p = q;
     Group.reset();
+    ClipSelection.reset();
     person = clamp(index, 0, Math.max(0, count() - 1));
     row = person;
     idx = -1;
@@ -408,6 +442,10 @@ $('count').onkeydown = (e) => {
 };
 action('applyCount', async () => {
   const n = +$('count').value;
+  if (n < count() && p.people.slice(n).some((u) => u.locked || u.harmony?.locked)) {
+    $('countSummary').textContent = '请先解锁待移除的主唱和和声。';
+    return;
+  }
   if (
     n < count() &&
     !(await Prompts.confirm({
@@ -422,6 +460,7 @@ action('applyCount', async () => {
 });
 action('addMember', () => roster((q) => Model.resize(q, count() + 1, $('autoLayout').checked), count()));
 action('removeMember', async () => {
+  if (who()?.locked || who()?.harmony?.locked) return note('请先解锁这位歌手及其和声轨。');
   if (!count() || !(await Prompts.confirm({
     icon: 'trash', danger: true, title: '删除这位歌手？', detail: display(person),
     message: '将同时删除这位歌手的头像、姓名、和声及亮起区间。',
@@ -432,6 +471,7 @@ action('removeMember', async () => {
 action('arrange', () => roster((q) => Model.arrange(q), person));
 action('addHarmony', () => roster((q) => Model.addHarmony(q, person), person, true));
 action('removeHarmony', async () => {
+  if (who()?.harmony?.locked) return TrackLocks.warning(harmonyRow(person));
   if (await Prompts.confirm({
     icon: 'microphone-2', danger: true, title: '移除和声？',
     message: '将删除这位歌手的和声头像和和声区间，主唱保持不变。', detail: display(person),
@@ -494,11 +534,76 @@ controls('nameStyles', who, [
   ['dx', '水平偏移', -100, 100, 0.1],
   ['dy', '垂直偏移', -100, 100, 0.1],
 ]);
-// Position and font are shared. Per-cue overrides only affect appearance.
-function lyricTarget(key) {
-  if (row === count() && selected()?.style && ['color', 'stroke', 'strokeColor', 'opacity'].includes(key))
+function canTypeCue() {
+  return isLyricRow(row) && !locked(row) && !!selected() && !ClipSelection.enabled();
+}
+function syncTypeScope() {
+  const available = canTypeCue();
+  const local = available && localType;
+  $('typeCue').disabled = !available;
+  $('typeCue').setAttribute('aria-pressed', String(local));
+  $('typeTrack').setAttribute('aria-pressed', String(!local));
+  $('inheritType').hidden = !available || !selected().typography;
+  $('cueLayout').disabled = !available;
+  $('cueLayout').checked = available && !!selected().layout;
+  $('layoutScope').classList.toggle('separate', $('cueLayout').checked);
+  $('typeScope').title = local ? '字体和字号仅应用于当前这句' : '调整默认字体和字号，保留已单独设置的句子';
+}
+// The canvas follows the visible line, even if the user scrubbed to a
+// different cue after editing the previously selected one in the inspector.
+function canvasLyricStyle() {
+  const visible = active(lyricRow());
+  return visible?.text && visible.layout ? visible.layout : lyricStyle();
+}
+$('cueLayout').onchange = (e) => {
+  if (!canTypeCue()) return;
+  pause();
+  remember();
+  const cue = selected();
+  if (e.target.checked) cue.layout = Model.cueLayout(lyricStyle());
+  else delete cue.layout;
+  if (cue.a < p.duration && (active(row) !== cue || t === cue.a)) {
+    seek((cue.a + Math.min(p.duration, cue.b)) / 2);
+    followPlayhead();
+  }
+  selectedLayer = 'lyric';
+  syncTypeScope();
+  for (const update of bindings) update();
+  refreshClip($('lane' + row).children[idx], row, idx);
+  paint(true);
+};
+function setTypeScope(useLocal) {
+  localType = !!useLocal && canTypeCue();
+  editingNode = null;
+  syncTypeScope();
+  for (const update of bindings) update();
+}
+action('typeCue', () => setTypeScope(true));
+action('typeTrack', () => setTypeScope(false));
+action('inheritType', () => {
+  if (!canTypeCue() || !selected().typography) return;
+  remember();
+  delete selected().typography;
+  setTypeScope(false);
+  refreshClip($('lane' + row).children[idx], row, idx);
+  paint(true);
+});
+function lyricTarget(key, write = false) {
+  if (localType && canTypeCue() && (key === 'font' || key === 'size')) {
+    const clip = selected();
+    if (write && !clip.typography) {
+      const { font, size } = lyricStyle();
+      clip.typography = { font, size };
+      syncTypeScope();
+      refreshClip($('lane' + row).children[idx], row, idx);
+    }
+    return clip.typography || lyricStyle();
+  }
+  if (canTypeCue() && selected()?.style && ['color', 'stroke', 'strokeColor', 'opacity'].includes(key))
     return selected().style;
-  return p.lyric;
+  if (canTypeCue() && selected().layout && Object.hasOwn(selected().layout, key))
+    return selected().layout;
+  return lyricStyle();
 }
 controls('textStyles', lyricTarget, [
   ['font', '歌词字体', fonts],
@@ -516,6 +621,7 @@ controls('textStyles', lyricTarget, [
     ],
   ],
 ]);
+$('textStyles-width').closest('label').before($('layoutScope'));
 controls('extraText', lyricTarget, [
   ['opacity', '不透明度', 0, 100],
   ['x', '水平位置', 0, 100, 0.1],
@@ -526,21 +632,23 @@ controls('extraText', lyricTarget, [
   ['strokeColor', '描边颜色', 'color'],
 ]);
 action('resetStretch', () => {
-  if (p.lyric.stretchX === 100 && p.lyric.stretchY === 100) return;
+  const layout = lyricTarget('stretchX');
+  if (layout.stretchX === 100 && layout.stretchY === 100) return;
   remember();
-  p.lyric.stretchX = p.lyric.stretchY = 100;
+  layout.stretchX = layout.stretchY = 100;
   selectedLayer = 'lyric';
   for (const update of bindings) update();
   paint(true);
 });
-controls('bandStyles', () => p.band, [
+for (const id of ['bandStyles', 'sceneBandStyles']) controls(id, () => p.band, [
   ['opacity', '不透明度', 0, 100],
-  ['w', '白底宽度', 1, 100],
-  ['h', '白底高度', 1, 100],
-  ['color', '白底颜色', 'color'],
-  ['x', '水平位置', 0, 100, 0.1],
+  ['h', '底层高度', 1, 100, 0.1],
   ['y', '垂直位置', 0, 100, 0.1],
+  ['w', '底层宽度', 1, 100, 0.1],
+  ['x', '水平位置', 0, 100, 0.1],
+  ['color', '底层颜色', 'color'],
 ]);
+CaptionTools.init();
 controls('sceneStyles', () => p, [
   ['fog', '灰雾强度', 0, 100],
   ['fadeMs', '明暗过渡', 0, 800, 10],
@@ -550,9 +658,9 @@ controls('sceneStyles', () => p, [
   ['bgY', '背景纵移', -100, 100],
 ]);
 function fontGallery(name) {
-  const target = name ? who() : p.lyric,
+  const target = name ? who() : lyricTarget('font'),
     key = name ? 'nameFont' : 'font';
-  const sample = (name ? who().name : selected()?.text || active(count())?.text)?.split('\n')[0];
+  const sample = (name ? who().name : selected()?.text || active(lyricRow())?.text)?.split('\n')[0];
   FontGallery.open({
     name,
     sample,
@@ -560,7 +668,8 @@ function fontGallery(name) {
     apply(family) {
       if (target[key] !== family) {
         remember();
-        target[key] = family;
+        if (name) target[key] = family;
+        else lyricTarget('font', true).font = family;
       }
       selectedLayer = name ? 'names' : 'lyric';
       sync();
@@ -587,9 +696,10 @@ namePicker.addEventListener('input', (event) => {
 action('lyricLibrary', () => fontGallery(false));
 function editLyrics(art) {
   pause();
-  const cue = row === count() ? selected() : null;
+  const cue = isLyricRow(row) && !locked(row) ? selected() : null;
   LyricEffects.open({
     project: p,
+    index: lyricIndex,
     cue,
     time: t,
     art,
@@ -597,27 +707,27 @@ function editLyrics(art) {
       remember();
       if (scope === 'cue') cue.style = style;
       else {
-        Object.assign(p.lyric, style);
-        if (overwrite) for (const clip of p.rows[count()]) delete clip.style;
+        Object.assign(lyricStyle(), style);
+        if (overwrite && !locked(lyricRow())) for (const clip of listFor(lyricRow())) delete clip.style;
       }
       selectedLayer = 'lyric';
-      const fx = cue?.style?.fx || p.lyric.fx;
+      const fx = cue?.style?.fx || lyricStyle().fx;
       const atEntrance = cue && fx && fx.motion !== 'karaoke' && Model.lyricProgress(cue, fx, t) < 0.15;
-      if (cue && cue.a < p.duration && (active(count()) !== cue || atEntrance)) {
+      if (cue && cue.a < p.duration && (active(lyricRow()) !== cue || atEntrance)) {
         seek((cue.a + Math.min(p.duration, cue.b)) / 2);
         followPlayhead();
       }
       sync();
       drawRows();
       paint(true);
-      note(scope === 'cue' ? '已应用到选中这句' : overwrite ? '全曲歌词已统一样式' : '已更新全曲默认样式');
+      note(scope === 'cue' ? '已应用到选中这句' : overwrite ? '本轨歌词已统一样式' : '已更新本轨默认样式');
     },
   });
 }
 action('lyricEffects', () => editLyrics(false));
 action('lyricArt', () => editLyrics(true));
 action('inheritLyric', () => {
-  if (row !== count() || !selected()?.style) return;
+  if (!isLyricRow(row) || !selected()?.style) return;
   remember();
   delete selected().style;
   sync();
@@ -627,7 +737,7 @@ action('inheritLyric', () => {
 let shapeKey = '';
 function buildTracks() {
   const order = allRows(),
-    key = order.join(',');
+    key = count() + '/' + lyricCount() + '/' + order.join(',');
   if (key === shapeKey) return;
   shapeKey = key;
   $('members').replaceChildren();
@@ -638,9 +748,9 @@ function buildTracks() {
   for (const i of order) {
     const head = el('button');
     head.id = 'head' + i;
-    if (i === count()) {
-      head.className = 'words';
-      head.textContent = '歌词';
+    if (isLyricRow(i)) {
+      head.className = i === count() ? 'words' : 'words extraLyric';
+      head.append(el('b'));
       head.dataset.icon = 'subtitles';
     } else {
       if (!isHarmony(i)) {
@@ -655,9 +765,11 @@ function buildTracks() {
       head.querySelector('.slot').textContent = isHarmony(i) ? '和声' : slot(i);
       Group.decorate(head, i);
     }
+    TrackLocks.decorate(head, i);
     head.onclick = (e) => Group.headClick(e, i);
     $('heads').append(head);
-    const lane = el('div', i === count() ? 'lane lyr' : isHarmony(i) ? 'lane harmonyLane' : 'lane');
+    const lane = el('div', isLyricRow(i) ? 'lane lyr' : isHarmony(i) ? 'lane harmonyLane' : 'lane');
+    if (isLyricRow(i) && i !== count()) lane.classList.add('extraLyric');
     lane.id = 'lane' + i;
     lane.dataset.row = i;
     $('tracks').append(lane);
@@ -683,9 +795,12 @@ $('heads').addEventListener(
 );
 function sync() {
   buildTracks();
+  CaptionTools.syncTracks();
+  CaptionTools.syncBand();
+  syncTypeScope();
   syncVolume();
   const c = selected(),
-    isText = row === count();
+    isText = isLyricRow(row);
   $('personCount').textContent = count() + ' 人';
   $('removeMember').disabled = !count();
   $('addMember').disabled = count() >= Model.MAX_PEOPLE;
@@ -703,9 +818,9 @@ function sync() {
   }
   $('chooseName').textContent = isText ? (c ? '第 ' + (idx + 1) + ' 句' : '歌词') : display(row);
   $('slot').textContent = isText
-    ? '共 ' + p.rows[count()].length + ' 句'
+    ? '共 ' + listFor(lyricRow()).length + ' 句'
     : slot(person) + (isHarmony(row) ? ' · 和声' : ' · 头像');
-  $('phraseNumber').textContent = isText && c ? idx + 1 + ' / ' + p.rows[count()].length : '';
+  $('phraseNumber').textContent = isText && c ? idx + 1 + ' / ' + listFor(lyricRow()).length : '';
   $('lyricTimingTip').hidden = !isText;
   $('singerTimingTip').hidden = isText;
 
@@ -714,8 +829,8 @@ function sync() {
   if (!c) $('measure').textContent = '新建';
   $('drop').disabled = !c;
   $('lyricScope').hidden = !(isText && c?.style);
-  $('words').disabled = !(c && row === count());
-  $('words').value = row === count() && c ? c.text : '';
+  $('words').disabled = !(c && isLyricRow(row));
+  $('words').value = isLyricRow(row) && c ? c.text : '';
   $('place').textContent = slot(person);
   $('name').value = who()?.name || '';
   const h = who()?.harmony;
@@ -780,7 +895,7 @@ $$('[data-tab]').forEach(
         tab(id);
         selectedLayer = null;
         showSelection();
-      } else selectRow(id === 'people' ? person : count());
+      } else selectRow(id === 'people' ? person : lyricRow());
     })
 );
 for (const [id, layer] of [
@@ -808,7 +923,7 @@ trackInput($('project'), (v) => {
   if (!p.audioName && p.intro.enabled && p.intro.autoTitle) paint(true);
 });
 trackInput($('words'), (v) => {
-  if (row === count() && selected()) {
+  if (isLyricRow(row) && selected()) {
     selected().text = v;
     drawRows();
     paint(true);
@@ -838,10 +953,15 @@ function fitStage() {
 }
 function paint(force = false) {
   TimelineUI.position(t, p.duration);
-  $('split').disabled = !Group.splitTargets(round(t)).length;
+  ClipSelection.updateSplit(round(t));
   const order = allRows(),
     indices = order.map((i) => listFor(i).findIndex((c) => t >= c.a && t < c.b));
   const cover = Model.coverAt(p, t);
+  if ($('editCardHere').hidden !== !cover) $('editCardHere').hidden = !cover;
+  if (cover && $('editCardHere').dataset.side !== cover.side) {
+    $('editCardHere').dataset.side = cover.side;
+    $('editCardHere').textContent = cover.side === 'intro' ? '正在显示片头 · 编辑歌名和名单' : '正在显示片尾 · 编辑标题和寄语';
+  }
   const key = indices.join(',') + (cover ? '/' + cover.side + (cover.black === 1 ? '/black' : '') : '');
   const animate = Model.transitioning(p, t),
     redraw = animate || transitioning;
@@ -853,7 +973,7 @@ function paint(force = false) {
   activeKey = key;
   const current = [];
   order.forEach((i, k) => {
-    if (i !== count()) {
+    if (!isLyricRow(i)) {
       const lit = indices[k] >= 0 || (isHarmony(i) && !listFor(i).length && !!active(owner(i)));
       $('head' + i).querySelector('.lamp').classList.toggle('on', lit);
       if (lit) current.push(i);
@@ -962,10 +1082,14 @@ function positionClip(node, c) {
   node.style.width = ((Math.min(c.b, p.duration) - c.a) / p.duration) * 100 + '%';
 }
 function refreshClip(node, i, j) {
+  if (!node) return;
   const list = listFor(i), c = list[j];
   positionClip(node, c);
-  node.title = (i === count() ? c.text : display(i)) + '  ' + fmt(c.a, 3) + ' – ' + fmt(c.b, 3);
-  if (i === count()) {
+  node.title = (isLyricRow(i) ? c.text : display(i)) + '  ' + fmt(c.a, 3) + ' – ' + fmt(c.b, 3);
+  if (isLyricRow(i)) {
+    node.classList.toggle('ownType', !!c.typography);
+    if (c.typography) node.title += '\n独立字体和字号 · ' + c.typography.size + '%';
+    if (c.layout) node.title += '\n本句位置和拉伸独立';
     node.title += '\n单击选中，双击改字。右键拖动多选，左键拖动整体移动';
     const title = '拖动分界线同时调整前后两句，按住 Alt 可单独调整';
     node.firstChild.title = list[j - 1]?.b === c.a ? title : '';
@@ -991,7 +1115,7 @@ function drawRows(selectionOnly = false, ids = allRows()) {
       if (c.a >= p.duration) return;
       const node = el('div', 'clip' + (i === row && j === idx ? ' chosen' : ''));
       node.dataset.idx = j;
-      const text = i === count() ? c.text : display(i);
+      const text = isLyricRow(i) ? c.text : display(i);
       const label = el('span');
       label.textContent = (c.style ? '✦ ' : '') + text;
       const left = el('i', 'start'),
@@ -1037,7 +1161,7 @@ function refreshAll() {
 }
 
 function chooseAt(i, c) {
-  choose(i, c);
+  choose(i, c, false, true);
   seek(c.a);
   followPlayhead();
 }
@@ -1045,6 +1169,8 @@ function sortRow() {
   listFor(row).sort((a, b) => a.a - b.a);
 }
 function deleteClip() {
+  if (ClipSelection.enabled()) return ClipSelection.remove();
+  if (locked(row)) return TrackLocks.warning(row);
   const cues = Group.selectedLyrics();
   if (!cues && Group.drop()) return;
   if (cues ? !cues.length : !selected()) return;
@@ -1078,7 +1204,7 @@ function beginLyricMove(e, block, x) {
   return true;
 }
 function previewLyricMove(g, x) {
-  const original = g.before.project.rows[row];
+  const original = listFor(row, g.before.project);
   const offset = Math.round((x - g.x) * 100) / 100;
   const times = Intervals.moveLyricRange(original, g.cues, offset, p.duration, g.trim);
   g.moved = true;
@@ -1141,7 +1267,7 @@ function previewLyricTimes(g, x) {
   const delta = Math.round((x - g.x) * 100) / 100;
   const start = g.type === 'end' ? g.a : g.a + delta;
   const times = Intervals.retimeLyric(
-    g.old.rows[row],
+    listFor(row, g.old),
     idx,
     start,
     g.type === 'end' ? g.b + delta : g.b,
@@ -1184,6 +1310,8 @@ function previewLyricTimes(g, x) {
   seek(g.type === 'move' ? clamp(x, times.a, times.b - 0.001) : right ? times.b - 0.001 : times.a);
 }
 action('split', () => {
+  if (ClipSelection.enabled()) return ClipSelection.split();
+  if (locked(row)) return TrackLocks.warning(row);
   const v = round(t),
     ids = Group.splitTargets(v);
   if (!ids.length) return;
@@ -1205,7 +1333,7 @@ action('redo', () => undo(true));
 action('clear', Group.clearTracks);
 function markStatus() {
   const button = $('mark');
-  button.hidden = row === count();
+  button.hidden = isLyricRow(row);
   button.classList.toggle('recording', marker !== null);
   function caption(target, text) {
     const key = Shortcuts.label(target.id).split(' / ')[0];
@@ -1218,10 +1346,11 @@ function markStatus() {
   }
   if (marker === null) caption(button, '开始亮起');
   else button.textContent = '结束亮起 · ' + fmt(marker, 2);
-  caption($('split'), row === count() ? '在播放头处分割' : '分割');
+  caption($('split'), isLyricRow(row) ? '在播放头处分割' : '分割');
 }
 function mark() {
-  if (row === count()) return note('请先选择一条歌手或和声轨。');
+  if (locked(row) || ClipSelection.enabled()) return;
+  if (isLyricRow(row)) return note('请先选择一条歌手或和声轨。');
   if (marker === null) {
     marker = round(t);
     markStatus();
@@ -1261,6 +1390,7 @@ action('home', () => {
 });
 const tracks = $('tracks');
 Group.init();
+ClipSelection.init();
 tracks.oncontextmenu = (e) => e.preventDefault();
 function xTime(e) {
   const r = tracks.getBoundingClientRect();
@@ -1288,12 +1418,19 @@ tracks.onpointerdown = (e) => {
   }
   const i = +lane.dataset.row,
     c = listFor(i)[Number(block?.dataset.idx)];
+  if (locked(i)) {
+    drag = { type: 'seek', id: e.pointerId };
+    seek(snap(x));
+    TrackLocks.warning(i);
+    return;
+  }
+  if (ClipSelection.begin(e, i, block, x)) return;
   if (e.button === 2) {
     Group.beginRight(e, i, c, x);
     return;
   }
   // Resolve a batch before choose() clears the current right-drag range.
-  if (i === count() && beginLyricMove(e, block, x)) return;
+  if (i === row && isLyricRow(i) && beginLyricMove(e, block, x)) return;
   const type = !c ? 'new' : e.target.matches('.start') ? 'start' : e.target.matches('.end') ? 'end' : 'move';
   const a = c?.a ?? snap(x),
     b = c?.b ?? a;
@@ -1302,7 +1439,7 @@ tracks.onpointerdown = (e) => {
   const hi = Math.min(p.duration, ...others.filter((v) => v.a >= b).map((v) => v.a));
   if (!c) seek(a);
   choose(i, c, true);
-  const linkLyrics = i === count() && !!c && !e.altKey;
+  const linkLyrics = isLyricRow(i) && !!c && !e.altKey;
   drag = {
     id: e.pointerId,
     type,
@@ -1322,6 +1459,7 @@ tracks.onpointermove = (e) => {
   if (!drag || drag.id !== e.pointerId) return;
   const g = drag,
     x = xTime(e);
+  if (g.type === 'clips') return ClipSelection.move(g, e, x);
   if (g.type === 'range') return Group.rightMove(g, e, x);
   if (g.type === 'seek') {
     seek(snap(x));
@@ -1360,7 +1498,8 @@ tracks.onpointermove = (e) => {
     b = clamp(Math.max(g.a, y), g.lo, g.hi);
     if (b - a < 0.001) return;
     if (!g.c) {
-      g.c = row === count() ? { text: '新歌词' } : {};
+      g.c = isLyricRow(row) ? { text: '新歌词' } : {};
+      if (isLyricRow(row)) localType = true;
       listFor(row).push(g.c);
     }
   } else if (g.type === 'start') {
@@ -1391,6 +1530,7 @@ tracks.onpointerup = (e) => {
   tracks.onpointermove(e);
   const g = drag;
   drag = null;
+  if (g.type === 'clips') return ClipSelection.finish(g);
   if (g.type === 'seek') return;
   if (g.type === 'cover') {
     if (!g.moved) return openCovers(g.side);
@@ -1411,14 +1551,17 @@ tracks.onpointerup = (e) => {
   if (g.moved && g.c) {
     remember(g.old);
     seek(g.c.a);
-  } else if (g.c) seek(clamp(snap(xTime(e)), g.c.a, g.c.b - 0.001));
+  } else if (g.c) {
+    ClipSelection.anchor(row, idx, g.c);
+    seek(clamp(snap(xTime(e)), g.c.a, g.c.b - 0.001));
+  }
 };
 // A click selects a whole cue. Only explicit text editing gives Delete to the
 // textarea. Captured clicks are delivered to #tracks, so hit-test the cue.
 tracks.ondblclick = (e) => {
-  if (e.button !== 0 || row !== count() || working || drag) return;
+  if (e.button !== 0 || !isLyricRow(row) || working || drag || ClipSelection.enabled() || locked(row)) return;
   const clip = document.elementFromPoint(e.clientX, e.clientY)?.closest('.lyr .clip');
-  if (!clip) return;
+  if (!clip || Number(clip.parentNode.dataset.row) !== row) return;
   const j = Number(clip.dataset.idx);
   if (clip.matches('.lyricBatch .lyricPicked')) choose(row, listFor(row)[j], true);
   if (!selected() || j !== idx) return;
@@ -1427,11 +1570,12 @@ tracks.ondblclick = (e) => {
   $('words').select();
 };
 tracks.onpointercancel = () => {
+  if (drag?.type === 'clips') ClipSelection.finish(drag, true);
   if (drag?.type === 'lyricMove') finishLyricMove(drag, true);
   if (drag?.type === 'range') {
     Group.restore(drag.saved);
     ({ row, idx, person, selectedLayer, t } = drag.prev);
-    tab(row === count() ? 'lyrics' : 'people');
+    tab(isLyricRow(row) ? 'lyrics' : 'people');
     refreshAll();
   }
   if (drag?.old) {
@@ -1484,13 +1628,15 @@ function hit(e) {
     c = $('stage'),
     boxes = Stage.layout(c, p, t);
   const inside = (b) => b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+  const underPointer = (box, k) => !lyricStyle(k).hidden && active(count() + k)?.text && inside(box);
+  const track = selectedLayer === 'lyric' && underPointer(boxes.lyrics[lyricIndex], lyricIndex)
+    ? lyricIndex : boxes.lyrics.findLastIndex(underPointer);
+  if (track >= 0) return { type: 'lyric', track, box: boxes.lyrics[track] };
   for (const type of ['names', 'harmonies', 'avatars']) {
     const i = boxes[type].findLastIndex(inside);
     if (i >= 0) return { type, i, box: boxes[type][i] };
   }
-  for (const type of ['lyric', 'band'])
-    if (inside(boxes[type]) && (type === 'band' ? p.band.opacity > 0 : active(count())))
-      return { type, box: boxes[type] };
+  if (inside(boxes.band) && p.band.opacity) return { type: 'band', box: boxes.band };
   return null;
 }
 function showSelection() {
@@ -1501,12 +1647,12 @@ function showSelection() {
   $('selection').style.clipPath = '';
   if (!playing && ready && layer && !Model.coverAt(p, t)) {
     const layout = Stage.layout($('stage'), p, t);
-    const b = layout[layer];
+    const b = layer === 'lyric' ? layout.lyrics[lyricIndex] : layout[layer];
     box = Array.isArray(b) ? b[person] : b;
     const ids = Group.ids();
     if (layer === 'avatars') cutHarmony($('selection'), layout, person);
     if (ids.length > 1 && (layer === 'avatars' || layer === 'harmonies' || Group.hasRange())) {
-      if (!ids.includes(row) || row === count()) box = null;
+      if (!ids.includes(row) || isLyricRow(row)) box = null;
       for (const i of ids) {
         const type = isHarmony(i) ? 'harmonies' : 'avatars';
         if (type === layer && owner(i) === person && box) continue;
@@ -1519,11 +1665,14 @@ function showSelection() {
         rings.append(ring);
       }
     }
-    if (layer === 'lyric' && !active(count())?.text && !(Group.hasRange() && ids.length > 1)) {
-      box = Stage.lyricFrame($('stage'), p, t).box;
+    if (layer === 'lyric' && !active(lyricRow())?.text && !(Group.hasRange() && ids.length > 1)) {
+      box = Stage.lyricFrame($('stage'), p, t, lyricIndex).box;
     }
+    if (layer === 'lyric' && lyricStyle().hidden) box = null;
+    if (layer === 'band' && !p.band.opacity) box = null;
   }
   $('selection').dataset.layer = layer || '';
+  $('selection').classList.toggle('fullBand', layer === 'band' && p.band.fullWidth);
   outline(box ? { type: layer, box } : null, $('selection'));
 }
 // Leave the actual harmony portrait visible where it overlaps a singer's ring.
@@ -1557,18 +1706,24 @@ function outline(item, hi = $('highlight')) {
 const stage = $('stage');
 const selection = $('selection');
 for (const handle of $$('#selection [data-corner]')) {
-  handle.title = '拖动拉伸全曲歌词，按住 Shift 保持比例。无歌词时调整区域。';
+  handle.title = '拖动拉伸，按住 Shift 保持比例。底层横跨全宽时只调整高度。';
   handle.onpointerdown = (e) => {
-    if (e.button !== 0 || selectedLayer !== 'lyric' || working || drag || focusItem || playing) return;
+    if (e.button !== 0 || !['lyric', 'band'].includes(selectedLayer) || working || drag || focusItem || playing) return;
     e.preventDefault();
+    const target = selectedLayer === 'band' ? p.band : canvasLyricStyle();
+    if (selectedLayer === 'lyric' && locked(lyricRow()) && target !== lyricStyle()) return TrackLocks.warning(lyricRow());
     document.activeElement?.blur();
     editingNode = null;
     focusItem = {
       id: e.pointerId,
       before: Model.copy(p),
+      target,
+      original: { ...target },
       start: pos(e),
       handle,
-      frame: Stage.lyricFrame(stage, p, t),
+      band: selectedLayer === 'band',
+      frame: selectedLayer === 'band' ? { box: Stage.layout(stage, p, t).band, region: true }
+        : Stage.lyricFrame(stage, p, t, lyricIndex),
     };
     handle.classList.add('dragging');
     stage.style.cursor = getComputedStyle(handle).cursor;
@@ -1579,37 +1734,50 @@ for (const handle of $$('#selection [data-corner]')) {
 function stretchLyrics(g, e, x, y) {
   const dx = x - g.start[0], dy = y - g.start[1];
   if (!g.moved && Math.hypot(dx, dy) * stage.clientWidth / stage.width < 1) return;
-  const original = g.before.lyric;
-  const next = Model.resizeLyric(original, g.frame, stage, g.handle.dataset.corner, dx, dy, e.shiftKey);
+  const { original } = g;
+  const widthFixed = g.band && original.fullWidth;
+  const next = Model.resizeLyric(original, g.frame, stage, g.handle.dataset.corner,
+    widthFixed ? 0 : dx, dy, e.shiftKey && !widthFixed);
+  if (g.band) {
+    if ('height' in next) { next.h = next.height; delete next.height; }
+    if ('width' in next) { next.w = next.width; delete next.width; }
+  }
   g.moved = Object.keys(next).some((key) => next[key] !== original[key]);
-  Object.assign(p.lyric, original, next);
-  const { width, height, stretchX, stretchY } = p.lyric;
-  const labels = g.frame.region ? [width, height] : [stretchX, stretchY];
+  Object.assign(g.target, original, next);
+  const { width, height, stretchX, stretchY } = g.target;
+  const labels = g.band ? [Model.bandRegion(p.band).w, p.band.h] : g.frame.region ? [width, height] : [stretchX, stretchY];
   selection.dataset.size = labels.map((n) => Number(n.toFixed(1)) + '%').join(' × ');
   for (const update of bindings) update();
   paint(true);
 }
-function cancelStretch() {
+function cancelCanvasDrag() {
   const g = focusItem;
-  if (!g?.handle) return;
-  Object.assign(p.lyric, g.before.lyric);
+  if (!g) return;
+  Object.assign(g.handle ? g.target : g.o, g.original);
   g.moved = false;
+  g.cancelled = true;
   for (const update of bindings) update();
   paint(true);
   if (stage.hasPointerCapture(g.id)) stage.releasePointerCapture(g.id);
+  finishCanvasDrag(g.id);
 }
 window.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || !focusItem?.handle) return;
+  if (event.key !== 'Escape' || !focusItem) return;
   event.preventDefault();
   event.stopPropagation();
-  cancelStretch();
+  cancelCanvasDrag();
 }, true);
-stage.onpointercancel = cancelStretch;
-stage.onpointerdown = (e) => {
-  if (e.button !== 0 || working) return;
+stage.onpointercancel = cancelCanvasDrag;
+stage.onpointerdown = selection.onpointerdown = (e) => {
+  const fromFrame = e.currentTarget === selection;
+  if (fromFrame && (e.target !== selection || selectedLayer !== 'lyric')) return;
+  if (e.button !== 0 || working || focusItem || drag) return;
   pause();
   if (Model.coverAt(p, t)) return openCovers();
-  const item = hit(e);
+  // The entire selection moves the selected track, even between cues or
+  // directly over an avatar, a different lyric, or the backing band.
+  const frame = fromFrame ? Stage.lyricFrame(stage, p, t, lyricIndex) : null;
+  const item = frame ? { type: 'lyric', track: lyricIndex, box: frame.box } : hit(e);
   if (!item) {
     tab('scene');
     selectedLayer = null;
@@ -1617,25 +1785,39 @@ stage.onpointerdown = (e) => {
     return;
   }
   if (item.i !== undefined) selectRow(item.type === 'harmonies' ? harmonyRow(item.i) : item.i);
-  else {
-    selectRow(count());
-    if (item.type === 'band') $('bandStyles').parentElement.open = true;
+  else if (item.type === 'lyric') {
+    const id = count() + item.track;
+    if (locked(id) && active(id)?.layout) return TrackLocks.warning(id);
+    if (!frame?.region) choose(id, active(id), false, true);
+    revealRow(id);
+  } else if ($('scene').hidden) {
+    selectRow(lyricRow());
+    $('bandPanel').open = true;
+    $('bandPanel').scrollIntoView({ block: 'nearest' });
   }
   if (item.type === 'names') $('nameStyles').parentElement.open = true;
   selectedLayer = item.type;
   showSelection();
   outline(null);
-  const o = item.type === 'harmonies' ? who().harmony : item.i !== undefined ? who() : p[item.type];
+  const o = item.type === 'lyric' ? canvasLyricStyle() : item.type === 'harmonies' ? who().harmony :
+    item.i !== undefined ? who() : p.band;
   const keys = ['names', 'harmonies'].includes(item.type) ? ['dx', 'dy'] : ['x', 'y'];
   focusItem = {
     item,
     id: e.pointerId,
     before: Model.copy(p),
     o,
+    original: { ...o },
     keys,
     initial: keys.map((k) => o[k]),
     start: pos(e),
   };
+  if (item.type === 'lyric' && item.box) {
+    focusItem.initial = [
+      (item.box.x + item.box.w / 2) / stage.width * 100,
+      (item.box.y + item.box.h / 2) / stage.height * 100,
+    ];
+  }
   stage.setPointerCapture(e.pointerId);
 };
 stage.onpointermove = (e) => {
@@ -1646,16 +1828,18 @@ stage.onpointermove = (e) => {
       return outline(null);
     }
     const item = hit(e);
-    stage.style.cursor = item ? 'move' : 'default';
+    stage.style.cursor = item?.type === 'band' && p.band.fullWidth ? 'ns-resize' : item ? 'move' : 'default';
     outline(item);
     return;
   }
-  if (e.pointerId !== g.id) return;
+  if (e.pointerId !== g.id || g.cancelled) return;
   const [x, y] = pos(e);
   if (g.handle) return stretchLyrics(g, e, x, y);
   const delta = [((x - g.start[0]) / stage.width) * 100, ((y - g.start[1]) / stage.height) * 100];
+  if (g.item.type === 'band' && p.band.fullWidth) delta[0] = 0;
   if (!g.moved && Math.abs(delta[0]) + Math.abs(delta[1]) < 0.4) return;
   g.moved = true;
+  if (g.item.type === 'lyric') g.o.freeX = true;
   for (let i = 0; i < 2; i++) {
     const isName = ['names', 'harmonies'].includes(g.item.type);
     g.o[g.keys[i]] = clamp(round(g.initial[i] + delta[i]), isName ? -100 : 0, 100);
@@ -1665,11 +1849,8 @@ stage.onpointermove = (e) => {
   outline(null);
 };
 stage.onpointerleave = () => outline(null);
-stage.onpointerup = (e) => {
-  if (focusItem?.id === e.pointerId) stage.onpointermove(e);
-};
-stage.onlostpointercapture = (e) => {
-  if (focusItem?.id !== e.pointerId) return;
+function finishCanvasDrag(pointerId) {
+  if (focusItem?.id !== pointerId) return;
   if (focusItem.handle) {
     focusItem.handle.classList.remove('dragging');
     delete selection.dataset.size;
@@ -1678,7 +1859,13 @@ stage.onlostpointercapture = (e) => {
   if (focusItem.moved) remember(focusItem.before);
   focusItem = null;
   outline(null);
+}
+stage.onpointerup = (e) => {
+  if (focusItem?.id !== e.pointerId) return;
+  stage.onpointermove(e);
+  finishCanvasDrag(e.pointerId);
 };
+stage.onlostpointercapture = (e) => finishCanvasDrag(e.pointerId);
 function openCovers(side = Model.coverAt(p, t)?.side || 'intro') {
   if (!ready || working || drag || hasDialog()) return;
   pause();
@@ -1686,19 +1873,18 @@ function openCovers(side = Model.coverAt(p, t)?.side || 'intro') {
     project: p,
     previous: t,
     media,
-    fonts,
     imageSource,
     side,
     commit(draft, side, still) {
       remember();
       p = draft;
-      if (p[side].enabled) seek(side === 'intro' ? 0 : still);
+      if (p[side].enabled) seek(side === 'intro' && !Model.coverMotions(p, side).length ? 0 : still);
       refreshAll();
       note('片头片尾设置已应用');
     },
   });
 }
-for (const button of ['editCovers', 'coverTrackHead']) action(button, () => openCovers());
+for (const button of ['editCovers', 'coverTrackHead', 'editCardHere']) action(button, () => openCovers());
 for (const bar of $$('#coverTrack button'))
   bar.onclick = (e) => {
     if (!e.detail) openCovers(bar.dataset.cover);
@@ -1729,6 +1915,7 @@ function setDuration(value) {
   pause();
   remember();
   Group.reset();
+  ClipSelection.reset();
   p.duration = x;
   seek(Math.min(x, t));
   if (selected()?.a >= x) idx = -1;
@@ -1767,6 +1954,7 @@ async function updateArt(next) {
   p = next;
   if (changed) {
     Group.reset();
+    ClipSelection.reset();
     selectedLayer = 'avatars';
     marker = null;
     row = person = 0;
@@ -1786,7 +1974,11 @@ $('img').onchange = async (e) =>
       pause();
       const q = Model.copy(p);
       if (n === 'multi' && files.length > count()) Model.resize(q, files.length, $('autoLayout').checked);
-      if (n === 'harmony') {
+      if (n === 'band') {
+        q.band.image = await imageSource(files[0], true);
+        if (!q.band.opacity) q.band.opacity = q.band.savedOpacity;
+        selectedLayer = 'band';
+      } else if (n === 'harmony') {
         q.people[person].harmony.art = await imageSource(files[0], false);
         selectedLayer = 'harmonies';
       } else if (n === -1)
@@ -1821,6 +2013,7 @@ $('lrc').onchange = async (e) => {
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
+    if (locked(lyricRow())) return TrackLocks.warning(lyricRow());
     if (f.size > 3 * 1024 * 1024) throw Error('歌词文件过大。');
     const data = await f.arrayBuffer();
     let raw;
@@ -1832,16 +2025,17 @@ $('lrc').onchange = async (e) => {
     const lines = Model.parseLrc(raw, p.duration);
     if (lines.length > 15000 || !lines.length)
       throw Error('请使用带时间标签的 LRC 歌词，确认时间在项目时长范围内。');
-    if (p.rows[count()].length && !(await Prompts.confirm({
-      icon: 'subtitles', title: '替换现有歌词？', detail: f.name,
-      message: '用导入的 ' + lines.length + ' 句歌词替换当前的 ' + p.rows[count()].length + ' 句和对应时间。',
-      hint: '歌手和和声的亮起区间不变，可以撤销本次替换。', ok: '替换歌词',
+    if (listFor(lyricRow()).length && !(await Prompts.confirm({
+      icon: 'subtitles', title: lyricCount() > 1 ? '替换「' + display(lyricRow()) + '」的歌词？' : '替换现有歌词？', detail: f.name,
+      message: '用导入的 ' + lines.length + ' 句歌词替换当前的 ' + listFor(lyricRow()).length + ' 句和对应时间。',
+      hint: '其他歌词轨和亮起区间不变，可以撤销本次替换。', ok: '替换歌词',
     }))) return;
     pause();
     remember();
-    p.lyric.fx ??= Model.lyricEffects({});
-    p.rows[count()] = lines;
-    chooseAt(count(), lines[0]);
+    lyricStyle().fx ??= Model.lyricEffects({});
+    listFor(lyricRow()).splice(0, listFor(lyricRow()).length, ...lines);
+    chooseAt(lyricRow(), lines[0]);
+    revealRow(lyricRow());
     note('已导入 ' + lines.length + ' 句歌词');
   } catch (err) {
     fail(err);
@@ -1855,7 +2049,10 @@ async function replaceProject(q, data, sound, changed = false, preserveHistory =
   media = sound;
   bytes = data;
   p = q;
+  lyricIndex = 0;
+  localType = false;
   Group.reset();
+  ClipSelection.reset();
   t = 0;
   idx = -1;
   row = person = 0;
@@ -1897,7 +2094,8 @@ action('load', async () => {
     !(await Prompts.confirm({
       kind: 'audio', icon: 'music-plus', title: '导入新歌曲？', detail: file.name,
       message: '将保留画面、头像和姓名，清空歌词和亮起区间。\n视频总时长会自动匹配新歌曲。',
-      hint: '导入后可以撤销，已保存的原工程不会被覆盖。', ok: '导入歌曲',
+      hint: allRows().some(locked) ? '换歌会同时清空已锁定的轨道并解除锁定，可撤销。'
+        : '导入后可以撤销，已保存的原工程不会被覆盖。', ok: '导入歌曲',
     }))
   )
     return;
@@ -1910,8 +2108,8 @@ action('load', async () => {
   q.title = file.name.replace(/\.[^.]+$/, '').slice(0, 70);
   q.duration = round(next.duration);
   q.audioName = file.name;
-  q.lyric.fx ??= Model.lyricEffects({});
-  clearTiming(q);
+  for (const { style } of Model.lyricTracks(q)) style.fx ??= Model.lyricEffects({});
+  Model.clearTiming(q);
   await desktop.forget();
   remember();
   await replaceProject(q, file.bytes, next, true, true);
@@ -1924,7 +2122,7 @@ action('open', async () => {
   if (!file) return;
   const q = Model.parse(file.project);
   if (file.template) {
-    clearTiming(q);
+    Model.clearTiming(q);
     q.audioName = '';
     q.duration = 120;
     q.title = '新建工程';
@@ -1950,7 +2148,7 @@ async function save(as, template) {
     q.audioName = '';
     q.title = q.people.length + '人排版模板';
     q.duration = 120;
-    clearTiming(q);
+    Model.clearTiming(q);
   }
   const file = await desktop.save({
     project: Model.portable(q),
@@ -2157,7 +2355,7 @@ Shortcuts.init({
   cancelInputUndo: Timing.cancelInputUndo,
   blocked: () => working || !ready || !!focusItem || !!drag || TrackHeights.busy(),
   run(id) {
-    if (id === 'lyrics') return selectRow(count());
+    if (id === 'lyrics') return selectRow(lyricRow());
     if (id === 'previous' || id === 'next') {
       const order = allRows();
       return selectRow(order[clamp(order.indexOf(row) + (id === 'next' ? 1 : -1), 0, order.length - 1)]);

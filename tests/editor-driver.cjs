@@ -8,9 +8,9 @@ const assert = require('node:assert/strict');
 const { waitForEditor, loadExample } = require('./ui-helpers.cjs');
 const root = path.resolve(__dirname, '..');
 
-// Isolated development or packaged window, with updates and external network
-// disabled. Use real DOM prompts so native dialog regressions fail the tests.
-async function runEditor(scenario, { example = false } = {}) {
+// Isolated development or packaged window, offline by default. Only the
+// optional catalog round-trip needs access to the two GitHub data hosts.
+async function runEditor(scenario, { example = false, liveArt = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'esc-editor-'));
   const exe = process.env.ESC_EXE;
   const app = await _electron.launch({
@@ -20,7 +20,8 @@ async function runEditor(scenario, { example = false } = {}) {
       '--user-data-dir=' + path.join(dir, 'profile'),
       '--no-proxy-server',
       '--disable-background-networking',
-      '--host-resolver-rules=MAP * ~NOTFOUND',
+      '--host-resolver-rules=MAP * ~NOTFOUND' +
+        (liveArt ? ',EXCLUDE api.github.com,EXCLUDE raw.githubusercontent.com' : ''),
       '--mute-audio',
       ...(exe ? [] : [root]),
     ],
@@ -84,5 +85,5 @@ async function runEditor(scenario, { example = false } = {}) {
   }
 }
 
-const runExample = (scenario) => runEditor(scenario, { example: true });
+const runExample = (scenario, options) => runEditor(scenario, { ...options, example: true });
 module.exports = { runEditor, runExample };

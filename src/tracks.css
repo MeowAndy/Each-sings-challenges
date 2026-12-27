@@ -1,0 +1,319 @@
+/* Shared controls for caption tracks, backing and timeline selection. */
+[data-icon='select-box'] {
+  --icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M8%203h-3a2%202%200%200%200%20-2%202v3%20M3%2012v2%20M3%2018v1a2%202%200%200%200%202%202h3%20M12%203h2%20M18%203h1a2%202%200%200%201%202%202v3%20M11%2011l2%2010%202.7%20-3.5%203.5%203.5%201.8%20-1.8%20-3.5%20-3.5%203.5%20-2.7z%22%2F%3E%3C%2Fsvg%3E");
+}
+[data-icon='locked'] {
+  --icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%2010h12a2%202%200%200%201%202%202v7a2%202%200%200%201%20-2%202h-12a2%202%200%200%201%20-2%20-2v-7a2%202%200%200%201%202%20-2z%20M7%2010v-3a5%205%200%200%201%2010%200v3%20M12%2014v3%22%2F%3E%3C%2Fsvg%3E");
+}
+[data-icon='unlocked'] {
+  --icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%2010h12a2%202%200%200%201%202%202v7a2%202%200%200%201%20-2%202h-12a2%202%200%200%201%20-2%20-2v-7a2%202%200%200%201%202%20-2z%20M7%2010v-3a5%205%200%200%201%209.9%20-1%20M12%2014v3%22%2F%3E%3C%2Fsvg%3E");
+}
+.captionTrackRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 32px;
+  gap: 6px;
+}
+[data-icon='move-caption'] {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3'/%3E%3C/svg%3E");
+}
+#lyricPlacement {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 5px 7px;
+  background: var(--tint);
+  color: var(--mint);
+  --icon-color: currentColor;
+  --icon-size: 15px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  min-height: 27px;
+}
+#lyricPlacement i { margin-left: auto; }
+#lyricPlacement:hover, #lyricPlacement[aria-expanded='true'] { border-color: var(--mintedge); }
+#lyricPlacement[aria-expanded='true'] i { transform: rotate(90deg); }
+#lyricPlacementPanel { display: grid; gap: 6px; }
+#lyricPlacementPanel .row { justify-content: space-between; font-size: 13px; }
+#placementXY { font: 12px var(--digit); color: var(--label); }
+#lyricPositions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+#lyricPositions button { font-size: 12px; min-height: 26px; padding: 3px; }
+#lyricPositions [aria-pressed='true'] { color: var(--mint); border-color: var(--mintedge); background: var(--tint); }
+@container (max-width: 260px) {
+  #lyricPlacement { gap: 4px; padding-inline: 4px; }
+}
+#editCardHere {
+  background: var(--tint);
+  color: var(--mint);
+  border-color: var(--mintedge);
+  font-size: 12px;
+  min-height: 30px;
+  padding: 4px;
+}
+#typeScope {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font: 500 13px var(--ui);
+  color: var(--label);
+  min-height: 27px;
+}
+#typeScope > div {
+  display: flex;
+  margin-left: auto;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--surface);
+}
+#typeScope button {
+  font-size: 12px;
+  min-height: 23px;
+  padding: 2px 8px;
+  background: transparent;
+  border: 0;
+  color: var(--label);
+}
+#typeScope button:hover { color: var(--mint); }
+#typeScope button[aria-pressed='true'] {
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--mint);
+  font-weight: 600;
+}
+#typeScope #inheritType { padding-inline: 0; color: var(--mint); }
+.lyr .clip.ownType span::before {
+  content: 'T';
+  display: inline-block;
+  font: bold 10px Georgia, serif;
+  margin-right: 4px;
+  border-bottom: 1px solid;
+}
+@container (max-width: 260px) {
+  #typeScope { gap: 4px; }
+  #typeScope button { padding-inline: 6px; }
+}
+.captionTrackRow select {
+  width: 100%;
+  min-width: 0;
+  color: var(--gold);
+  background-color: var(--captionBg);
+  border-color: var(--captionEdge);
+  text-overflow: ellipsis;
+}
+.captionTrackRow button, .bandOptions button, #lyricTrackSettings button {
+  font-size: 13px;
+  padding: 4px 9px;
+  min-height: 29px;
+  white-space: nowrap;
+  --icon-size: 16px;
+}
+#trackSettings { padding-inline: 0; }
+#trackSettings[aria-expanded="true"], .bandToggle[aria-pressed="true"] {
+  color: var(--mint);
+  background: var(--tint);
+  border-color: var(--mintedge);
+}
+#lyricTrackSettings, .bandOptions, #scene .sceneBand {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+#lyricTrackSettings { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+#lyricTrackSettings > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  color: var(--label);
+  font-size: 13px;
+}
+#lyricTrackName { min-width: 0; width: 100%; }
+.trackOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--normal);
+  font: 500 13px var(--ui);
+  cursor: pointer;
+}
+.trackOption input {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  cursor: pointer;
+  accent-color: var(--primary);
+}
+#layoutScope { padding: 4px 0; font-size: 12px; }
+#layoutScope.separate { color: var(--mint); }
+#layoutScope:has(:disabled) { color: var(--dim); cursor: default; }
+.bandState { font-size: 12px; color: var(--dim); }
+#scene .sceneBand {
+  margin: 2px 0;
+  border-block: 1px solid var(--line);
+  padding: 10px 0;
+}
+.sceneBand h2 { display: flex; align-items: center; gap: 6px; --icon-color: var(--mint); }
+.bandOptions .pair { grid-template-columns: 1fr 1fr; gap: 6px; }
+.bandOptions .row, #lyricTrackSettings .row, .sceneBand .row { justify-content: space-between; }
+#bandPanel .bandOptions { padding-block: 8px; }
+.isFull label:has(input:disabled) { display: none; }
+#sceneBandStyles .adjust, #bandStyles .adjust { min-height: 30px; }
+#selection[data-layer='band'] {
+  outline: 1.5px solid #89ffe0;
+  box-shadow: 0 0 0 2px #123d356b;
+  outline-offset: 0;
+}
+#selection[data-layer='band']::after { display: none; }
+#selection[data-layer='band'] b {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: nwse-resize;
+  width: 8px;
+  height: 8px;
+  background: #e2fff5;
+  border: 1px solid #20685a;
+  border-radius: 2px;
+  margin: 4px;
+}
+#selection[data-layer='band'] b::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+#selection[data-layer='band'] b:is([data-corner='ne'], [data-corner='sw']) { cursor: nesw-resize; }
+#selection[data-layer='band'].fullBand b { cursor: ns-resize; }
+#selection[data-layer='band'] b:hover, #selection[data-layer='band'] b.dragging { background: #65e1bc; }
+
+/* Only the first caption row is pinned below the wave. */
+#rail #heads > button.words.extraLyric, #rail #tracks > .lane.lyr.extraLyric {
+  position: relative;
+  top: auto;
+  z-index: auto;
+  height: var(--lane);
+}
+#heads > button:has(.trackLock) {
+  padding-inline: 6px 10px;
+  gap: 7px;
+}
+#heads .trackLock {
+  order: -1;
+  align-self: center;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: min(22px, calc(100% - 2px));
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--faint);
+  --icon-size: 14px;
+  --icon-color: currentColor;
+}
+#heads .trackLock:hover, #heads .trackLock:focus-visible {
+  color: var(--fg);
+  background: var(--hover);
+}
+#heads .locked .trackLock { background: var(--caption); color: var(--lyricText); }
+#heads .locked .batchCheck { opacity: .35; cursor: default; }
+#heads .mutedLyric b, .lane.mutedLyric .clip { opacity: .58; }
+#heads .words b { color: inherit; }
+#heads .harmonyHead .slot { display: none; }
+#heads .rowGrip { left: 33px; }
+#heads > :not(:has(.trackLock)) .rowGrip { left: 0; }
+#tracks .lane.locked {
+  background-image: repeating-linear-gradient(125deg, transparent 0 5px, color-mix(in srgb, var(--dim) 12%, transparent) 5px 7px);
+}
+#tracks .lane.locked, #tracks .lane.locked .clip, #tracks .lane.locked .clip i { cursor: not-allowed; }
+#tracks .lane.locked .clip { opacity: .62; filter: saturate(.65); }
+#tracks .lane.locked .clip i { display: none; }
+
+#transport #chooseClips {
+  padding-inline: 10px;
+  color: var(--normal);
+  --icon-size: 18px;
+  --icon-color: var(--mint);
+}
+#transport #chooseClips[aria-pressed='true'] {
+  color: var(--mint);
+  background: var(--tint);
+  border-color: var(--mintedge);
+}
+#clipBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 5px 14px;
+  min-height: 40px;
+  gap: 11px;
+  font-size: 13px;
+  background: var(--tint);
+  border-block: 1px solid var(--mintedge);
+  color: var(--normal);
+}
+#clipCount { display: flex; align-items: center; gap: 6px; color: var(--mint); white-space: nowrap; }
+#clipBar button { min-height: 26px; flex: none; padding: 3px 10px; font-size: 13px; }
+#clipBar .trimSteps { display: flex; gap: 2px; }
+#clipBar .trimSteps button { background: var(--panel); color: var(--mint); --icon-size: 15px; }
+#clipBar .trimSteps button:first-child { border-radius: 6px 2px 2px 6px; }
+#clipBar .trimSteps button:last-child { border-radius: 2px 6px 6px 2px; }
+#clipBar #leaveClips { background: transparent; }
+#clipHint { color: var(--label); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tracks .clip.clipPicked {
+  outline: 2px solid var(--boxFocus);
+  outline-offset: -1px;
+  z-index: 2;
+  background: var(--chosenBg);
+  color: var(--trackInk);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--panel);
+}
+#tracks .lyr .clip.clipPicked { background: var(--captionLit); color: var(--captionInk); }
+#tracks .harmonyLane .clip.clipPicked { background: var(--purpleClip); color: var(--purpleText); }
+#tracks .clip.clipPicked i {
+  width: min(12px, 29%);
+  display: grid;
+  align-items: center;
+  background: var(--boxFocus);
+  border-radius: 3px;
+}
+#tracks .clip.clipPicked .start { left: 0; }
+#tracks .clip.clipPicked .end { right: 0; }
+#tracks .clip.clipPicked i::after {
+  content: '';
+  width: 2px;
+  height: 52%;
+  border-radius: 2px;
+  background: var(--ink);
+}
+#tracks .clip.clipPicked i:hover { background: var(--primary); }
+#tracks .clipMarquee {
+  position: absolute;
+  pointer-events: none;
+  z-index: 6;
+  border: 1px solid var(--mint);
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+#tracks[data-clip-drag='move'] *, #tracks[data-clip-drag='move'] { cursor: grabbing; }
+#tracks[data-clip-drag]:not([data-clip-drag='move']) * { cursor: ew-resize; }
+body.clipMode .left :is(#singerTimingTip, #lyricTimingTip) { display: none; }
+body.clipMode #chosen #chooseName { font-size: 13px; color: var(--mint); }
+body.clipMode #timeStatus { color: var(--mint); }
+@media (max-width: 1399px) {
+  #heads > button:has(.trackLock) { gap: 5px; padding-inline: 3px 7px; }
+  #heads .trackLock { width: 19px; }
+  #transport #chooseClips { padding-inline: 7px; }
+}
+@media (max-width: 1210px) {
+  #transport #undo span, #transport #redo span { display: none; }
+  #heads > button:has(.trackLock) { gap: 4px; }
+}
+@media (max-width: 1090px) {
+  #transport #chooseClips, #transport #chooseGroup { font-size: 12px; padding-inline: 5px; }
+  #clipBar { font-size: 12px; gap: 6px; }
+  #clipBar button { padding-inline: 7px; font-size: 12px; }
+}

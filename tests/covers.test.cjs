@@ -79,6 +79,97 @@ test('intro uses the audio basename and unique lead and harmony credits without 
   assert.deepEqual(Model.coverText(p, 'intro'), { title: '自定标题', subtitle: '第一行\n第二行' });
 });
 
+test('all four cover appearances are independent and legacy cards keep the original painter', () => {
+  const p = project();
+  const original = Model.copy(p);
+  const old = Model.portable(p);
+  for (const side of ['intro', 'outro']) {
+    for (const line of ['title', 'subtitle']) {
+      delete old[side][line + 'Style'];
+      const source = Model.coverStyle(p[side], line);
+      assert.equal(source.fx.weight, line === 'title' ? 600 : 400);
+      assert.equal(source.fx.motion, 'none');
+      assert.equal(Model.coverStylePatch(line, source)[line + 'Style'], null);
+      source.fx.weight = 800;
+      source.fx.fill = 'linear';
+      source.fx.leading += side === 'intro' ? 10 : 20;
+      source.opacity = 70;
+      source.stroke = line === 'title' ? 0.65 : 0.4;
+      const patch = Model.coverStylePatch(line, source);
+      Object.assign(p[side], patch);
+      assert.deepEqual(Model.coverStyle(p[side], line), source);
+      source.fx.leading = 200;
+      assert.notEqual(p[side][line + 'Style'].fx.leading, 200);
+    }
+  }
+  assert.deepEqual(Model.parse(old), original);
+  assert.deepEqual(p.lyric, original.lyric);
+  const saved = Model.portable(p);
+  const loaded = Model.parse(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(loaded, p);
+  Model.coverStyle(p.intro, 'title').fx.tracking = 38;
+  loaded.intro.titleStyle.fx.tracking = 48;
+  Model.copy(p).outro.subtitleStyle.fx.tracking = 33;
+  assert.equal(saved.intro.titleStyle.fx.tracking, 10);
+  assert.equal(p.intro.titleStyle.fx.tracking, 10);
+  assert.equal(p.outro.subtitleStyle.fx.tracking, 6);
+});
+
+test('cover styles validate stroke, opacity, color and effect settings on both lines', () => {
+  const p = project();
+  for (const side of ['intro', 'outro']) {
+    for (const line of ['title', 'subtitle']) {
+      const saved = Model.portable(p);
+      const style = Model.coverStyle(saved[side], line);
+      style.fx.weight = 800;
+      Object.assign(saved[side], Model.coverStylePatch(line, style));
+      const key = line + 'Style';
+      const valid = saved[side][key];
+      for (const bad of [[], 3, {}, { ...valid, opacity: -1 }, { ...valid, stroke: 2.01 },
+        { ...valid, strokeColor: 'red' }, { ...valid, fx: null }, { ...valid, fx: { weight: 1000 } },
+        { ...valid, fx: { motion: 'unknown' } }, { ...valid, fx: { fill: 'unrecognized' } }]) {
+        saved[side][key] = bad;
+        assert.throws(() => Model.parse(saved));
+      }
+    }
+  }
+});
+
+test('independent text entrances and sweeps schedule frames even over opaque intro/outro cards', () => {
+  const p = project();
+  Object.assign(p.intro, { opacity: 100, autoNames: false, subtitle: '唱者' });
+  Object.assign(p.outro, { opacity: 100, fadeIn: 0, subtitle: '感谢参与' });
+  for (const side of ['intro', 'outro']) {
+    for (const [line, motion] of [['title', 'rise'], ['subtitle', 'karaoke']]) {
+      const s = Model.coverStyle(p[side], line);
+      Object.assign(s.fx, { motion, motionMs: 650 });
+      Object.assign(p[side], Model.coverStylePatch(line, s));
+    }
+    const timing = Model.coverTiming(p, side);
+    const [title, subtitle] = Model.coverMotions(p, side);
+    near(title.span, 0.65);
+    near(subtitle.span, timing.b - timing.a - timing.fade - timing.hold);
+    assert.equal(Model.transitioning(p, timing.a + 1.2), true);
+    for (const rate of rates) {
+      const changes = new Set(Model.changes(p, rate));
+      for (let i = Math.ceil(timing.a * rate); i < (timing.b - timing.fade - timing.hold) * rate; i++)
+        assert.ok(changes.has(i), 'Missing cover text frame ' + i + ' at ' + rate + ' fps');
+    }
+  }
+  p.intro.subtitle = '';
+  p.outro.subtitleStyle.opacity = 0;
+  assert.equal(Model.transitioning(p, 0.4), true);
+  assert.equal(Model.transitioning(p, 1), false);
+  assert.equal(Model.transitioning(p, 8), false);
+  const points = Model.changes(p, 30);
+  assert(points.includes(20) && !points.includes(21));
+  assert(points.includes(230) && !points.includes(231));
+  p.duration = 0.1;
+  assert.deepEqual(Model.coverMotions(p, 'intro'), []);
+  assert.deepEqual(Model.coverMotions(p, 'outro'), []);
+  for (const fps of rates) assert(Model.changes(p, fps).every((frame) => frame >= 0 && frame < fps * p.duration));
+});
+
 test('cover settings and embedded pictures survive saving and undo independently', () => {
   const p = project();
   Object.assign(p.intro, {

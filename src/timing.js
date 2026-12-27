@@ -19,9 +19,9 @@ const Timing = (() => {
     state.textContent = session?.error || (draft ? '待添加' : Group.hasRange() ? '实时选区' : '实时生效');
   }
   function begin() {
-    if (session) return;
+    if (session || locked(row) || ClipSelection.enabled()) return;
     const mode = Group.hasRange() ? 'range' : !selected() ? 'draft' :
-      row === count() ? 'lyric' : Group.grouped(row) ? 'group' : 'singer';
+      isLyricRow(row) ? 'lyric' : Group.grouped(row) ? 'group' : 'singer';
     session = {
       mode, original: fields(), measure: $('measure').textContent, idx, t, dirty,
       scroll: $('scroll').scrollLeft, top: $('scroll').scrollTop,
@@ -99,7 +99,7 @@ const Timing = (() => {
       // Restoring from the immutable snapshot also handles clips partially
       // outside a project whose total duration was subsequently shortened.
       if (s.mode === 'lyric') {
-        const list = s.before.project.rows[row];
+        const list = listFor(row, s.before.project);
         updateLyric({ ...list[idx], prevEnd: list[idx - 1]?.b, nextStart: list[idx + 1]?.a });
       } else {
         const ids = s.mode === 'group' ? Group.ids() : [row];
@@ -119,6 +119,7 @@ const Timing = (() => {
   }
   function change(edge) {
     begin();
+    if (!session) return;
     const s = session, span = fields();
     s.error = validate(span, s.mode);
     for (const id of ['a', 'b']) {
@@ -171,14 +172,14 @@ const Timing = (() => {
     return true;
   }
   function add() {
-    if (Group.hasRange() || selected()) return;
+    if (Group.hasRange() || selected() || locked(row) || ClipSelection.enabled()) return;
     const span = fields(), error = validate(span, 'draft');
     if (error) return note(error + '，请检查起止时间。');
     finish();
     if (Group.grouped(row)) return Group.changed(span, 'on');
     pause();
     remember();
-    const clip = row === count() ? { ...span, text: '新歌词' } : span;
+    const clip = isLyricRow(row) ? { ...span, text: '新歌词' } : span;
     listFor(row).push(clip);
     sortRow();
     chooseAt(row, clip);

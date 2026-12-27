@@ -22,7 +22,7 @@ const TrackHeights = (() => {
     const saved = JSON.parse(localStorage.getItem(key));
     for (const [id, value] of Object.entries(saved || {})) {
       if (id === 'manual' && value === true) prefs.manual = true;
-      else if (/^(panel|base|wave|ruler|lyrics|cover|[sh]\d{1,3})$/.test(id) && Number.isInteger(value) && value > 0)
+      else if (/^(panel|base|wave|ruler|lyrics|cover|[shl]\d{1,3})$/.test(id) && Number.isInteger(value) && value > 0)
         prefs[id] = value;
     }
   } catch {
@@ -97,6 +97,7 @@ const TrackHeights = (() => {
     if (!rows.length) return null;
     return { count: rows.length, height: rows[0][1].lane.getBoundingClientRect().height };
   }
+  const voice = (id) => /^[sh]\d+$/.test(id);
   function apply(id, value, together) {
     if (!prefs.panel) prefs.panel = rail.offsetHeight;
     panel(prefs.panel);
@@ -112,7 +113,7 @@ const TrackHeights = (() => {
       fitPinned();
     } else {
       for (const name of sizes.keys()) {
-        if (name !== id && !(together && !pinned[name])) continue;
+        if (name !== id && !(together && voice(name))) continue;
         prefs[name] = value;
         setSize(name, value);
       }
@@ -123,7 +124,7 @@ const TrackHeights = (() => {
     if (id === 'panel') prefs = {};
     else {
       delete prefs[id];
-      if (together) for (const name of sizes.keys()) if (!pinned[name]) delete prefs[name];
+      if (together) for (const name of sizes.keys()) if (voice(name)) delete prefs[name];
       if (Object.keys(prefs).length === 1 && prefs.panel && !prefs.manual) prefs = {};
     }
     layout();
@@ -162,7 +163,7 @@ const TrackHeights = (() => {
     } else save();
   }
   function bind(grip, id, head, lane) {
-    const groupable = id !== 'panel' && !pinned[id];
+    const groupable = voice(id);
     if (id !== 'panel') sizes.set(id, { head, lane });
     if (grip.dataset.sizeKey === id) return;
     grip.dataset.sizeKey = id;
@@ -215,7 +216,7 @@ const TrackHeights = (() => {
     rowGrip('cover', get('coverTrackHead'), get('coverTrack'));
     rowGrip('wave', document.querySelector('.audioHead'), get('wave'));
     for (const i of order) {
-      const key = i === count() ? 'lyrics' : (isHarmony(i) ? 'h' : 's') + owner(i);
+      const key = isLyricRow(i) ? (i === count() ? 'lyrics' : 'l' + (i - count())) : (isHarmony(i) ? 'h' : 's') + owner(i);
       rowGrip(key, get('head' + i), get('lane' + i));
     }
     layout();
@@ -229,7 +230,7 @@ const TrackHeights = (() => {
     if (!id || !delta) return false;
     const value = Model.clamp(head.offsetHeight - Math.sign(delta) * 4, ...limit(id));
     if (value !== head.offsetHeight) {
-      apply(id, value, e.shiftKey && !pinned[id]);
+      apply(id, value, e.shiftKey && voice(id));
       save();
     }
     return true;

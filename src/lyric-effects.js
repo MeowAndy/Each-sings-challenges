@@ -160,25 +160,38 @@ const LyricEffects = (() => {
       Workspace.refreshControl(input);
       if (Array.isArray(spec)) output.textContent = val + (spec[3] || '%');
     }
-    byId('fxTip-animate').textContent =
-      fx.motion === 'karaoke'
+    byId('fxTip-animate').textContent = session.cover
+      ? fx.motion === 'karaoke'
+        ? '文字从左向右匀速变色，多行同时扫过。渐隐或渐黑前完成扫色，短片段会自动适配。'
+        : '点“播放预览”查看整段封面。此处只调整这组文字的入场动画，封面过渡保持原设置。'
+      : fx.motion === 'karaoke'
         ? '按每句的起止时间，从左向右匀速变色。多行同时扫过。导出会生成更多临时画面。'
         : hints.animate;
+    if (session.cover) {
+      const cover = session.cover;
+      cover.styled = { ...cover.card, ...Model.coverStylePatch(cover.line, session.draft) };
+      if (+timeBar.value === 0 || +timeBar.value === 1000) timeBar.value = cover.still;
+    }
     WordArt.mark(session.selected);
     draw();
   }
   function draw() {
-    const { mock, source, draft, original, sample } = session;
+    const { mock, source, draft, original, sample, cover } = session;
     const elapsed = ((sample.b - sample.a) * Number(timeBar.value)) / 1000;
-    mock.lyric = original ? source : { ...source, ...draft };
-    Stage.draw(preview, mock, Math.min(sample.a + elapsed, sample.b - 1e-7), false);
+    if (cover) {
+      mock[cover.side] = original ? cover.card : cover.styled;
+    } else {
+      Object.assign(session.track.style, source, original ? {} : draft, { hidden: false });
+      if (original && !source.fx) delete session.track.style.fx;
+    }
+    Stage.draw(preview, mock, Math.min(sample.a + elapsed, sample.b - 1e-7), !!cover);
     Workspace.refreshControl(timeBar);
     byId('fxClock').textContent = Model.fmt(elapsed, 1);
   }
   function stopPreview() {
     cancelAnimationFrame(frame);
     frame = null;
-    byId('fxPlay').textContent = '播放本句';
+    byId('fxPlay').textContent = session?.cover ? '播放预览' : '播放本句';
     byId('fxPlay').dataset.icon = 'player-play';
   }
   function playPreview() {
@@ -188,7 +201,9 @@ const LyricEffects = (() => {
     const tick = () => {
       if (!session || !dialog.open) return;
       const v = Math.min(1000, (performance.now() - start) / length);
-      timeBar.value = String(v);
+      // Return to a legible still instead of leaving a black screen behind
+      // the controls at the end of a closing-card preview.
+      timeBar.value = v >= 1000 && session.cover ? session.cover.still : String(v);
       draw();
       if (v >= 1000) stopPreview();
       else frame = requestAnimationFrame(tick);
@@ -214,32 +229,69 @@ const LyricEffects = (() => {
       });
     }
   }
-  function open({ project, cue, time, art, apply }) {
-    const lyrics = project.rows.at(-1);
+  function open({ project, cue, time, art, apply, index = 0 }) {
+    const { clips: lyrics, style } = Model.lyricTracks(project)[index];
     const target = cue || lyrics.find((c) => c.a <= time && time < c.b);
     const sample = {
       a: target?.a ?? time,
       b: target?.b ?? time + 3,
       text: target?.text?.trim() ? target.text : '山湖之间',
     };
-    const source = { ...project.lyric, ...target?.style };
-    const mock = { ...project, rows: [...project.rows.slice(0, -1), [sample]] };
+    const source = Model.cueStyle(style, target);
+    const mock = Model.copy(project);
+    const track = Model.lyricTracks(mock)[index];
+    track.clips.splice(0, track.clips.length, sample);
     const draft = base(source);
     if (!source.fx) draft.fx.motion = 'none'; // An old project with no effect still uses hard cuts.
-    session = { mock, source, apply, sample, draft, selected: null };
+    session = { mock, track, source, apply, sample, draft, selected: null };
+    scope.options[0].textContent = project.extraLyrics?.length ? '本轨默认' : '全曲默认';
     byId('fxLine').textContent = target?.text?.trim() ? sample.text : '样字预览 · 未填写歌词';
     byId('fxLine').title = sample.text;
     scope.options[1].disabled = !cue;
     scope.value = cue?.style ? 'cue' : 'global';
-    const overrides = lyrics.filter((c) => c.style).length;
+    const overrides = style.locked ? 0 : lyrics.filter((c) => c.style).length;
     byId('fxOverride').querySelector('span').textContent = '同时覆盖 ' + overrides + ' 句独立效果';
     byId('fxAll').checked = false;
     scope.onchange = () => {
       byId('fxOverride').hidden = !overrides || scope.value !== 'global';
     };
     scope.onchange();
-    timeBar.value = 500;
-    [preview.width, preview.height] = Model.size(project.ratio, 680);
+    present(art);
+  }
+  function openCover({ project, side, line, label, still, art, apply }) {
+    const card = Model.copyCover(project[side]);
+    const mock = { ...project, [side]: card };
+    const { a, b } = Model.coverTiming(mock, side);
+    const actual = Model.coverText(mock, side)[line];
+    const source = Model.coverStyle(card, line);
+    const sample = { a, b, text: actual.trim() || label };
+    // Empty credits/messages can be styled in advance. Never commit sample
+    // text or disable automatic song and singer names on the user's card.
+    if (!actual.trim()) {
+      card[line] = label;
+      card[line === 'title' ? 'autoTitle' : 'autoNames'] = false;
+    }
+    const cover = { side, line, label, card, still: Math.max(250, Math.round(1000 * (still - a) / (b - a))) };
+    session = { mock, source, sample, cover, apply, draft: base(source), selected: null };
+    byId('fxLine').textContent = label + '　' + (actual.trim() || '样字预览 · 尚未填写');
+    byId('fxLine').title = actual || label;
+    byId('fxOverride').hidden = true;
+    scope.onchange = null;
+    present(art);
+  }
+  function present(art) {
+    const { cover, mock } = session;
+    const name = cover ? cover.label + '样式' : '歌词样式';
+    dialog.setAttribute('aria-label', name);
+    dialog.querySelector('.fxClose').setAttribute('aria-label', '关闭' + name);
+    scope.hidden = !!cover;
+    byId('fxCoverTarget').hidden = !cover;
+    byId('fxCoverTarget').textContent = cover ? '仅应用于' + cover.label : '';
+    byId('fxTip-shape').textContent = cover ? '以这组文字的中心翻转和旋转。选择“特粗”可直接加粗。' : hints.shape;
+    fields.get('shadowY').input.step = cover ? '0.5' : '1';
+    timeBar.setAttribute('aria-label', cover ? '封面预览进度' : '本句预览进度');
+    timeBar.value = cover?.still ?? 500;
+    [preview.width, preview.height] = Model.size(mock.ratio, 680);
     WordArt.close();
     tab('paint');
     mode(art);
@@ -262,11 +314,14 @@ const LyricEffects = (() => {
   };
   byId('fxReset').onclick = () => {
     session.selected = null;
-    session.draft = base({ color: '#fff6d9', stroke: 0.3, strokeColor: '#594a37', opacity: 100 });
+    const cover = session.cover;
+    session.draft = cover ? base(Model.coverStyle(Model.newCover(cover.side), cover.line))
+      : base({ color: '#fff6d9', stroke: 0.3, strokeColor: '#594a37', opacity: 100 });
     update();
   };
   byId('fxApply').onclick = () => {
-    session.apply(session.draft, scope.value, scope.value === 'global' && byId('fxAll').checked);
+    if (session.cover) session.apply(session.draft);
+    else session.apply(session.draft, scope.value, scope.value === 'global' && byId('fxAll').checked);
     dialog.close();
   };
   dialog.onclose = () => {
@@ -275,5 +330,5 @@ const LyricEffects = (() => {
     session = null;
     WordArt.close();
   };
-  return Object.freeze({ open });
+  return Object.freeze({ open, openCover });
 })();

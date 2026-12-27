@@ -15,11 +15,14 @@ runExample(async ({ app, page, dir, history, idle, shot }) => {
     assert(Math.abs(value - expected) < tolerance, value + ' expected ' + expected);
   async function drag(corner, dx, dy, { proportional, cancel, capture } = {}) {
     const node = page.locator('[data-corner=' + corner + ']');
+    // Wait for the canvas resize following a track, duration or tab change.
+    await node.hover();
     const handle = await node.boundingBox();
     assert(handle?.width > 0);
     const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2;
     await page.mouse.move(x, y);
-    assert.equal(await node.evaluate((n) => n.matches(':hover')), true);
+    assert.equal(await node.evaluate((n, [x, y]) => document.elementFromPoint(x, y) === n, [x, y]), true);
+    await page.waitForFunction((corner) => document.querySelector('[data-corner=' + corner + ']').matches(':hover'), corner);
     if (proportional) await page.keyboard.down('Shift');
     await page.mouse.down();
     await page.mouse.move(x + dx, y + dy, { steps: 7 });
@@ -74,6 +77,20 @@ runExample(async ({ app, page, dir, history, idle, shot }) => {
   await key('Delete');
   const blank = await read();
   assert.equal(blank.rows.at(-1).length, 11);
+  const gap = await shape();
+  assert.equal((await page.innerText('#selection')).trim(), '');
+  const startX = gap.x + gap.width * 0.12, startY = gap.y + gap.height * 0.7;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 44, startY - 20, { steps: 6 });
+  await page.mouse.up();
+  await idle();
+  const movedGap = await read();
+  assert.ok(movedGap.lyric.x > blank.lyric.x && movedGap.lyric.y < blank.lyric.y);
+  assert.deepEqual(movedGap.band, blank.band);
+  assert.deepEqual(movedGap.rows, blank.rows);
+  await history();
+  assert.deepEqual(await read(), blank);
   await drag('se', -43, -11);
   const resized = await read();
   assert(resized.lyric.width < blank.lyric.width && resized.lyric.height < blank.lyric.height);
@@ -83,6 +100,55 @@ runExample(async ({ app, page, dir, history, idle, shot }) => {
   assert.deepEqual(await read(), original);
   console.log('Cancel, no-op, aspect lock, independent horizontal stretch, reset, and empty-region handles passed.');
 
+  // Small empty harmony frame, with a visible lyric and band behind it.
+  // Drag from the gap between the outline and the element's content box.
+  await page.evaluate(() => seek(1));
+  await page.click('#addLyricTrack');
+  await page.evaluate(() => {
+    for (const [name, value] of [['textStyles-width', 24], ['textStyles-height', 7],
+      ['extraText-x', 50], ['extraText-y', 50]]) {
+      const slider = $(name);
+      slider.value = value;
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    document.querySelector('.right').scrollTop = 0;
+  });
+  const small = await shape();
+  const stage = await page.locator('#stage').boundingBox();
+  near(small.width, stage.width * 0.24);
+  near(small.height, stage.height * 0.07);
+  const moveFrame = async (x, y, dx, dy) => {
+    await page.mouse.move(x, y);
+    assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).id, [x, y]), 'selection');
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+    assert.equal(await page.evaluate(() => $('selection').textContent.trim()), '');
+    await page.mouse.up();
+    await idle();
+  };
+  const backing = await page.evaluate(() => [p.band, p.lyric, p.rows, p.people]);
+  await moveFrame(small.x + small.width / 2, small.y + small.height / 2, -32, 13);
+  assert.deepEqual(await page.evaluate(() => [p.band, p.lyric, p.rows, p.people]), backing);
+  await history();
+  await moveFrame(small.x + small.width - 2, small.y + small.height / 2, -stage.width * 0.31, -stage.height * 0.13);
+  const offset = await shape();
+  near(offset.x, small.x - stage.width * 0.31);
+  near(offset.y, small.y - stage.height * 0.13);
+  assert.equal(await page.inputValue('#lyricTrack'), '1');
+  assert.deepEqual(await page.evaluate(() => [p.band, p.lyric, p.rows, p.people]), backing);
+  await page.mouse.move(5, 5);
+  await page.evaluate(() => { document.querySelector('.right').scrollTop = 0; });
+  await page.waitForSelector('#toast', { state: 'hidden' });
+  await shot('caption-box');
+  await moveFrame(offset.x - 2, offset.y + offset.height / 2, 44, 15);
+  near((await shape()).x, offset.x + 44);
+  await history();
+  near((await shape()).x, offset.x);
+  assert.equal((await read()).depth, original.depth + 6);
+  for (let i = 0; i < 6; i++) await history();
+  assert.deepEqual(await read(), original);
+  console.log('Small harmony frame moves from the center, inside edge and outline margin without changing covered elements.');
 
   const project = path.join(dir, '歌词拉伸.escproj');
   const video = path.join(dir, '歌词拉伸.mp4');

@@ -31,6 +31,24 @@ function clean(root, pattern, names, profile) {
   }
 }
 
+// A proof only becomes temporary after its fixed output copy is in place.
+function deliveredCopies(proofs, delivered) {
+  const output = path.resolve(tmp, '../output');
+  if (!directory(proofs) || !directory(output)) return [];
+  return Object.keys(delivered).filter((name) => {
+    const src = path.join(proofs, name + '.png');
+    const dest = path.join(output, delivered[name] + '.png');
+    return [src, dest].every((f) => fs.lstatSync(f, { throwIfNoEntry: false })?.isFile()) &&
+      fs.readFileSync(src).equals(fs.readFileSync(dest));
+  });
+}
+
+function cleanWindowTests(folder) {
+  clean(folder, /^esc-controls-[a-zA-Z0-9]{6}$/, ['compact', 'export', 'bug'], 'test');
+  clean(folder, /^esc-editing-[a-zA-Z0-9]{6}$/, ['fonts', 'harmony', 'keys', 'issue'], 'user');
+  clean(folder, /^esc-roster-[a-zA-Z0-9]{6}$/, ['twenty', 'issue'], 'user');
+}
+
 if (directory(tmp)) {
   const runs = /^(dev|installed|packaged)(-fade)?-[a-zA-Z0-9]{6}$/;
   const captures = {
@@ -57,20 +75,29 @@ if (directory(tmp)) {
       'lyric-move': '歌词整体移动',
       'lyric-selection': '歌词批量选择',
     };
-    const copies = Object.keys(delivered).filter((name) => {
-      const src = path.join(proofs, name + '.png');
-      const dest = path.join(output, delivered[name] + '.png');
-      return [src, dest].every((f) => fs.lstatSync(f, { throwIfNoEntry: false })?.isFile()) &&
-        fs.readFileSync(src).equals(fs.readFileSync(dest));
-    });
     clean(ui, /^new-captures$/, [
-      ...copies, 'blank-probe', 'blank-1070', 'blank-1510', 'scene-1070', 'scene-1510',
+      ...deliveredCopies(proofs, delivered), 'blank-probe', 'blank-1070', 'blank-1510', 'scene-1070', 'scene-1510',
       'name-prototype', 'name-scroll', 'name-menu-after', 'font-before', 'font-after',
       'thin-before', 'thin-after', 'thin-light',
     ]);
   }
+  const tracks = path.join(tmp, 'tracks-validation');
+  if (directory(tracks)) {
+    clean(tracks, /^proof$/, deliveredCopies(path.join(tracks, 'proof'), {
+      'blank-start': '浅色主界面',
+      band: '歌词底层全宽',
+      captions: '多轨歌词',
+      clips: '片段多选与轨道锁',
+      type: '单句字体字号',
+      intro: '片头独立排版',
+      outro: '片尾独立排版',
+      'cover-art': '封面艺术字',
+      'cover-fx': '封面文字效果',
+      'caption-box': '歌词整框拖动',
+      stretch: '歌词四角拉伸',
+    }));
+    cleanWindowTests(path.join(tracks, 'temp'));
+  }
 }
-clean(os.tmpdir(), /^esc-controls-[a-zA-Z0-9]{6}$/, ['compact', 'export', 'bug'], 'test');
-clean(os.tmpdir(), /^esc-editing-[a-zA-Z0-9]{6}$/, ['fonts', 'harmony', 'keys', 'issue'], 'user');
-clean(os.tmpdir(), /^esc-roster-[a-zA-Z0-9]{6}$/, ['twenty', 'issue'], 'user');
+cleanWindowTests(os.tmpdir());
 console.log(dryRun ? '待清理' : '已清理', count, '张测试截图，共', bytes, '字节');

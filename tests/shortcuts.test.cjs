@@ -6,7 +6,8 @@ const { chord, defaults, loadKeys, resolve } = require('../src/shortcuts.js');
 
 test('all editing commands have unique default shortcuts and aliases', () => {
   const keys = defaults();
-  assert.equal(Object.keys(keys).length, 27);
+  assert.equal(Object.keys(keys).length, 28);
+  assert.equal(resolve(keys, 'V', false), 'chooseClips');
   assert.equal(resolve(keys, 'Ctrl+G', false), 'chooseGroup');
   for (const [id, values] of Object.entries(keys)) {
     assert.ok(values[0]);
@@ -25,6 +26,15 @@ test('the new group shortcut preserves a previous Ctrl+G binding', () => {
   const restored = loadKeys(JSON.stringify(keys));
   assert.equal(resolve(restored, 'Ctrl+G', false), 'play');
   assert.deepEqual(restored.chooseGroup, ['', '']);
+});
+
+test('adding the clip tool preserves a previously assigned V key', () => {
+  const keys = defaults();
+  delete keys.chooseClips;
+  keys.play = ['V', ''];
+  const restored = loadKeys(JSON.stringify(keys));
+  assert.equal(resolve(restored, 'V', false), 'play');
+  assert.deepEqual(restored.chooseClips, ['', '']);
 });
 
 test('keyboard combinations normalize shifted punctuation, modifiers and letter case', () => {

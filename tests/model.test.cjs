@@ -132,18 +132,25 @@ test('reader rejects truncated data, unsupported versions and invalid metadata',
   }
 });
 
-test('new projects contain only an empty lyrics lane, with no media, image, band or enabled covers', () => {
+test('new projects start with an empty lyrics lane and a full-width translucent white band', () => {
   const blank = Model.create();
   assert.equal(blank.title, '未命名工程');
   assert.equal(blank.audioName, '');
   assert.equal(blank.background, '');
-  assert.equal(blank.band.opacity, 0);
+  assert.equal(blank.band.opacity, 40);
+  assert.equal(blank.band.savedOpacity, blank.band.opacity);
+  assert.equal(blank.band.color, '#ffffff');
+  assert.equal(blank.band.fullWidth, true);
   assert.equal(blank.intro.enabled || blank.outro.enabled, false);
   assert.deepEqual(blank.people, []);
   assert.deepEqual(blank.rows, [[]]);
   assert.deepEqual(Model.changes(blank, 30), [0]);
   assert.deepEqual(Model.parse(blank), blank);
   assert.deepEqual(Model.parse(Model.portable(blank)), blank);
+  const disabled = Model.portable(blank);
+  disabled.band.opacity = 0;
+  delete disabled.band.savedOpacity;
+  assert.equal(Model.parse(disabled).band.opacity, 0);
 });
 
 test('requesting eight singers adds eight independent empty lanes and leaves the lyric lane intact', () => {

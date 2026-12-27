@@ -68,9 +68,13 @@
   function missing(project) {
     return [
       ...new Set([
-        project.lyric.font,
+        ...Model.lyricTracks(project).flatMap(({ style, clips }) => [
+          style.font, ...clips.filter((clip) => clip.typography).map((clip) => clip.typography.font),
+        ]),
         project.intro?.font,
+        project.intro?.subtitleFont,
         project.outro?.font,
+        project.outro?.subtitleFont,
         ...project.people.map((p) => p.nameFont),
       ]),
     ].filter((f) => remote.test(f) && !available.has(f));

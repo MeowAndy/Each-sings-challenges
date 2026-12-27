@@ -41,6 +41,7 @@
       '时间轴',
       [
         ['chooseGroup', '多人编辑', 'Ctrl+G'],
+        ['chooseClips', '多选片段', 'V'],
         ['split', '在播放头处分割', 'S'],
         ['drop', '删除选中区间', 'Delete', 'Backspace'],
         ['previous', '上一条轨道', 'Alt+ArrowUp'],
@@ -126,6 +127,8 @@
         Object.values(data).some((v) => Array.isArray(v) && v.includes('Ctrl+G'))
       )
         keys.chooseGroup = ['', ''];
+      if (data.chooseClips === undefined && Object.values(data).some((v) => Array.isArray(v) && v.includes('V')))
+        keys.chooseClips = ['', ''];
       const used = new Set();
       for (const { id } of commands) {
         const pair = data[id] ?? keys[id];
@@ -399,6 +402,7 @@
           return assign(value);
         }
         if (blocked() || document.querySelector('dialog[open]')) return;
+        if (e.target.matches?.('.trackLock') && (e.key === ' ' || e.key === 'Enter')) return;
         if (document.querySelector('select:open')) return;
         const editing = e.target.isContentEditable || e.target.matches?.('input,textarea,select,option');
         let id = resolve(active, chord(e), editing);
