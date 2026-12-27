@@ -117,7 +117,7 @@ test('all four aspect ratios fit 1–100 singers without intersecting the defaul
 
 test('adding a ninth singer without automatic layout finds an available space', () => {
   for (const ratio of ratios) {
-    const p = Model.create();
+    const p = Model.resize(Model.create(), 8);
     p.ratio = ratio;
     Model.resetLayout(p);
     const old = Model.copy(p).people;
@@ -221,7 +221,7 @@ test('stretch is optional in older projects, persists on save and resets with th
 });
 
 test('harmony is independently timed, copied and positioned relative to its main portrait', () => {
-  const p = Model.create();
+  const p = Model.resize(Model.create(), 3);
   const h = Model.addHarmony(p, 2);
   assert.equal(Model.addHarmony(p, 2), h);
   h.clips.push({ a: 2, b: 4 });
@@ -248,7 +248,7 @@ test('harmony is independently timed, copied and positioned relative to its main
 });
 
 test('smooth fades are bounded by clips, short intervals reach full light, adjacent splits stay lit', () => {
-  const p = Model.create();
+  const p = Model.resize(Model.create(), 1);
   p.duration = 6;
   p.fadeMs = 200;
   p.rows[0] = [
@@ -307,7 +307,7 @@ test('all 100 primary images and 100 harmony images stay available to the render
 });
 
 test('parallel fades reuse the same samples and never schedule frames after the project end', () => {
-  const p = Model.create();
+  const p = Model.resize(Model.create(), 1);
   p.duration = 45;
   p.rows[0] = [
     { a: 1, b: 18 },

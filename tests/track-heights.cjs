@@ -1,9 +1,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { runEditor } = require('./editor-driver.cjs');
+const { loadExample } = require('./ui-helpers.cjs');
+const { runExample } = require('./editor-driver.cjs');
 
-runEditor(async ({ page, idle, history, shot }) => {
+runExample(async ({ page, idle, history, shot }) => {
   const frame = () => page.evaluate(async () => {
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
@@ -88,7 +89,7 @@ runEditor(async ({ page, idle, history, shot }) => {
   console.log('Independent ruler, audio, lyric and singer sizing, waveform redraw, Escape, reset and history passed.');
 
   await page.reload();
-  await page.waitForFunction(() => ready && $('lane2'));
+  await loadExample(page);
   const saved = await read();
   aligned(saved);
   assert.deepEqual(saved.heights, resetOne.heights);

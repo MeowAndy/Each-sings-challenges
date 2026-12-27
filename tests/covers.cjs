@@ -2,7 +2,7 @@
 
 // Exercise the editor and its actual video writer in an isolated, offline profile.
 // Set ESC_EXE to test a packaged build. ESC_COVER_EXAMPLE keeps the verified pair.
-const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
+const { waitForEditor, fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -178,7 +178,7 @@ async function run() {
       await field.blur();
     };
     const settings = () => page.evaluate(() => ({ intro: p.intro, outro: p.outro }));
-    await page.waitForFunction(() => document.getElementById('time')?.textContent.includes('01:12'));
+    await waitForEditor(page);
     const fixture = await page.evaluate(() => {
       const q = Model.create(true);
       q.ratio = '16:9';

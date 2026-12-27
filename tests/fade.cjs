@@ -1,5 +1,5 @@
 'use strict';
-const { handleQuestions } = require('./ui-helpers.cjs');
+const { waitForEditor, handleQuestions } = require('./ui-helpers.cjs');
 
 // Decoder-backed UI test. Run with "node tests/fade.cjs" in development or
 // set ESC_EXE to the installed desktop application for the same release test.
@@ -118,7 +118,7 @@ async function main() {
     page.setDefaultTimeout(10000);
     page.on('pageerror', (e) => errors.push(e.message));
     await handleQuestions(page);
-    await page.waitForFunction(() => document.getElementById('time')?.textContent.startsWith('01:12'));
+    await waitForEditor(page);
 
     // Isolate the four discs and the lyric strip from all other visual elements.
     await page.evaluate(async () => {

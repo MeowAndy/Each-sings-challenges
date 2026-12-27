@@ -80,7 +80,7 @@ test('old projects restore unity gain and current projects keep volume separate 
 
 test('template preserves appearance and excludes binary audio', async (t) => {
   const dest = path.join(await workspace(t), '排版 ①.esctpl');
-  const project = Model.create();
+  const project = Model.resize(Model.create(), 8);
   project.fog = 45;
   project.people[7].nameFont = '宋体';
   project.band.x = 45;
@@ -132,8 +132,22 @@ test('reader rejects truncated data, unsupported versions and invalid metadata',
   }
 });
 
-test('new projects start with eight independent empty singer lanes and one lyric lane', () => {
+test('new projects contain only an empty lyrics lane, with no media, image, band or enabled covers', () => {
   const blank = Model.create();
+  assert.equal(blank.title, '未命名工程');
+  assert.equal(blank.audioName, '');
+  assert.equal(blank.background, '');
+  assert.equal(blank.band.opacity, 0);
+  assert.equal(blank.intro.enabled || blank.outro.enabled, false);
+  assert.deepEqual(blank.people, []);
+  assert.deepEqual(blank.rows, [[]]);
+  assert.deepEqual(Model.changes(blank, 30), [0]);
+  assert.deepEqual(Model.parse(blank), blank);
+  assert.deepEqual(Model.parse(Model.portable(blank)), blank);
+});
+
+test('requesting eight singers adds eight independent empty lanes and leaves the lyric lane intact', () => {
+  const blank = Model.resize(Model.create(), 8);
   assert.equal(blank.people.length, 8);
   assert.equal(blank.rows.length, 9);
   assert.equal(new Set(blank.rows).size, 9);
@@ -142,6 +156,9 @@ test('new projects start with eight independent empty singer lanes and one lyric
   assert.ok(blank.people.slice(0, 4).every((person) => person.y < blank.band.y));
   assert.ok(blank.people.slice(4).every((person) => person.y > blank.band.y));
   assert.deepEqual(Model.changes(blank, 30), [0]);
+});
+
+test('the sample has independently timed singers and lyrics', () => {
   const demo = Model.create(true);
   const lit = (time) =>
     demo.rows
@@ -271,7 +288,7 @@ test('project parser rejects invalid geometry, references, styles and overlappin
 });
 
 test('frame boundaries round forward, deduplicate overlaps and omit out-of-range frames', () => {
-  const p = Model.create();
+  const p = Model.resize(Model.create(), 8);
   p.fadeMs = 0; // Verify hard cuts independently of the sampled fade frames.
   p.lyric.fx.motion = 'none';
   p.duration = 2.01;

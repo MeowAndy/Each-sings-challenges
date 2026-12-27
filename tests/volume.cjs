@@ -2,7 +2,7 @@
 
 // Use a generated test tone. The analyser measures the editor's output before
 // a silent test-only sink, so a 200% preview never reaches the speakers.
-const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
+const { waitForEditor, fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -59,7 +59,7 @@ async function main() {
     page.setDefaultTimeout(12000);
     page.on('pageerror', (e) => errors.push(e.message));
     await handleQuestions(page);
-    await page.waitForFunction(() => document.getElementById('time')?.textContent.includes('01:12'));
+    await waitForEditor(page);
     await page.evaluate(() => {
       const connect = AudioNode.prototype.connect;
       AudioNode.prototype.connect = function (target, ...args) {

@@ -177,7 +177,8 @@
 
   async function prepare(p, extraImages = []) {
     const ticket = ++generation;
-    const requested = new Set([p.background || sky, ...faces, ...extraImages]);
+    const requested = new Set(extraImages);
+    if (p.background) requested.add(p.background);
     if (p.intro?.image) requested.add(p.intro.image);
     if (p.outro?.image) requested.add(p.outro.image);
     p.people.forEach((person, i) => {
@@ -390,7 +391,7 @@
   function backdrop(canvas, ctx, p) {
     const w = canvas.width,
       h = canvas.height,
-      src = p.background || sky;
+      src = p.background;
     let cache = backgrounds.get(canvas);
     const transform = [w, h, p.bgOpacity, p.bgZoom, p.bgX, p.bgY].join('/');
     const image = pictures.get(src)?.image;
@@ -403,9 +404,9 @@
       g.fillRect(0, 0, w, h);
       g.imageSmoothingQuality = 'high';
       g.globalAlpha = percent(p.bgOpacity);
-      cover(g, src, { x: 0, y: 0, w, h }, p.bgZoom, p.bgX, p.bgY);
+      if (src) cover(g, src, { x: 0, y: 0, w, h }, p.bgZoom, p.bgX, p.bgY);
       cache = { image, transform, layer };
-      if (image?.naturalWidth) backgrounds.set(canvas, cache);
+      if (!src || image?.naturalWidth) backgrounds.set(canvas, cache);
     }
     ctx.drawImage(cache.layer, 0, 0);
   }

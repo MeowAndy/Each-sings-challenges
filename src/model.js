@@ -284,8 +284,7 @@ const Model = (() => {
     };
   }
   function create(demo = false) {
-    const art = Stage.defaults();
-    const names = ['小雨', '星野', '阿青', '岚岚', '木子', '北辰', '阿唱', '南风'];
+    const art = demo ? Stage.defaults() : null;
     const p = {
       title: demo ? '山湖合唱 · 示例' : '未命名工程',
       audioName: '',
@@ -295,14 +294,14 @@ const Model = (() => {
       intro: newCover('intro'),
       outro: newCover('outro'),
       ratio: '4:3',
-      background: art.background,
+      background: art?.background || '',
       bgOpacity: 100,
       bgZoom: 100,
       bgX: 0,
       bgY: 0,
       fog: 68,
       fadeMs: 180,
-      band: { x: 50, y: 50, w: 100, h: 24, color: '#ffffff', opacity: 32 },
+      band: { x: 50, y: 50, w: 100, h: 24, color: '#ffffff', opacity: demo ? 32 : 0 },
       lyric: {
         x: 50,
         y: 50,
@@ -315,11 +314,12 @@ const Model = (() => {
         align: 'center',
         fx: lyricEffects({}),
       },
-      people: names.map((name, i) => singer(i, art, demo ? name : undefined)),
-      rows: Array.from({ length: 9 }, () => []),
+      people: [],
+      rows: [[]],
     };
-    resetLayout(p);
     if (demo) {
+      const names = ['小雨', '星野', '阿青', '岚岚', '木子', '北辰', '阿唱', '南风'];
+      p.people = names.map((name, i) => singer(i, art, name));
       p.rows = [
         [
           [0, 15],
@@ -363,7 +363,7 @@ const Model = (() => {
         }))
       );
     }
-    return p;
+    return resetLayout(p);
   }
   // Omit fx on legacy projects so their original text rendering remains unchanged.
   const lyricDefaults = Object.freeze({
@@ -489,11 +489,16 @@ const Model = (() => {
       rows: p.rows.map((r) => r.map(copyClip)),
     };
   }
+  // Older readers require an image. Store a transparent pixel for an empty
+  // background on disk so those versions also show the plain canvas.
+  const transparentPixel =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQYV2NgAAIAAAUAAarVyFEAAAAASUVORK5CYII=';
   // Keep references to the built-in illustrations stable across releases.
   function portable(project) {
     const out = copy(project),
       art = Stage.defaults();
-    if (out.background === art.background) out.background = 'builtin:sky';
+    if (!out.background) out.background = transparentPixel;
+    else if (out.background === art.background) out.background = 'builtin:sky';
     function reference(src, i) {
       const idx = art.avatars.indexOf(src);
       if (idx === -1) return src;
@@ -548,12 +553,14 @@ const Model = (() => {
           else if (['dx', 'dy', 'bgX', 'bgY', 'panX', 'panY'].includes(k)) check(v >= -100 && v <= 100);
           else check(v >= 0 && v <= 100);
         } else if (k === 'background' || k === 'art' || k === 'image') {
-          if ((k === 'art' && v === 'builtin:avatar') || (k === 'background' && v === 'builtin:sky'))
-            continue;
+          if (k === 'art' && v === 'builtin:avatar') continue;
+          if (k === 'background' && v === 'builtin:sky') v = art.background;
+          if (k === 'background' && v === transparentPixel) v = '';
           if (k === 'art' && /^builtin:avatar:\d+$/.test(v)) v = art.avatars[Number(v.split(':')[2])];
           check(
             typeof v === 'string' &&
               (v === dest[k] ||
+                (k === 'background' && v === art.background) ||
                 (k === 'art' && art.avatars.includes(v)) ||
                 /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v))
           );

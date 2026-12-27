@@ -1,5 +1,5 @@
 'use strict';
-const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
+const { loadExample, fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core'),
   path = require('node:path'),
   fs = require('node:fs'),
@@ -27,7 +27,7 @@ console.log('Roster check', d);
     click = (id) => pg.click('#' + id),
     shot = (name) => pg.screenshot({ path: path.join(d, name + '.png') });
   try {
-    await pg.waitForFunction(() => document.querySelector('#time').textContent.includes('01:12'));
+    await loadExample(pg);
     async function setCount(n) {
       await click('countOpen');
       await pg.fill('#count', String(n));
@@ -67,7 +67,7 @@ console.log('Roster check', d);
     await fileAction(pg, 'saveAs');
     await pg.waitForFunction(() => !working);
     await fileAction(pg, 'new');
-    await pg.waitForFunction(() => p.people.length === 8);
+    await pg.waitForFunction(() => !working && p.people.length === 0);
     await fileAction(pg, 'open');
     await pg.waitForFunction(() => p.people.length === 20);
     assert(await ev("p.rows[19][0].b===73.5 && p.people[19].name==='歌手末位'"));

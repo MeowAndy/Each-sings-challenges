@@ -2,6 +2,23 @@
 
 const assert = require('node:assert/strict');
 
+async function waitForEditor(page) {
+  await page.waitForFunction(() => typeof ready !== 'undefined' && ready && !working);
+}
+
+// Tests that exercise existing clips opt into sample data after real startup.
+// No production switch or preference is needed for these fixtures.
+async function loadExample(page) {
+  await waitForEditor(page);
+  await page.evaluate(async () => {
+    const example = Model.create(true);
+    await Stage.prepare(example);
+    await replaceProject(example, null, null);
+    seek(72);
+    selectRow(2);
+  });
+}
+
 async function fileAction(page, id) {
   await page.click('#files');
   await page.click('#fileMenu #' + id);
@@ -33,4 +50,4 @@ async function handleQuestions(page, accept = true) {
   await page.evaluate(install, accept);
 }
 
-module.exports = { fileAction, seconds, handleQuestions };
+module.exports = { fileAction, seconds, handleQuestions, waitForEditor, loadExample };

@@ -5,11 +5,12 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
+const { waitForEditor, loadExample } = require('./ui-helpers.cjs');
 const root = path.resolve(__dirname, '..');
 
 // Isolated development or packaged window, with updates and external network
 // disabled. Use real DOM prompts so native dialog regressions fail the tests.
-async function runEditor(scenario) {
+async function runEditor(scenario, { example = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'esc-editor-'));
   const exe = process.env.ESC_EXE;
   const app = await _electron.launch({
@@ -48,7 +49,8 @@ async function runEditor(scenario) {
     });
     page.setDefaultTimeout(8500);
     await page.setViewportSize({ width: 1440, height: 860 });
-    await page.waitForFunction(() => document.getElementById('time')?.textContent === '01:12.00');
+    if (example) await loadExample(page);
+    else await waitForEditor(page);
     const idle = async () => {
       await page.waitForFunction(() => !working && !drag && !focusItem);
       assert.equal(await page.isVisible('#error'), false, await page.innerText('#message'));
@@ -82,4 +84,5 @@ async function runEditor(scenario) {
   }
 }
 
-module.exports = { runEditor };
+const runExample = (scenario) => runEditor(scenario, { example: true });
+module.exports = { runEditor, runExample };

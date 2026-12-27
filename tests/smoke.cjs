@@ -2,7 +2,7 @@
 
 // npm run smoke exercises the development app. Set ESC_EXE to an installed
 // EachSingsChallenges.exe for the exact same test against the distribution.
-const { fileAction, seconds, handleQuestions } = require('./ui-helpers.cjs');
+const { loadExample, fileAction, seconds, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const { execFileSync, spawnSync } = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -183,7 +183,7 @@ async function main() {
       await page.waitForSelector(clip(row));
     };
 
-    await page.waitForFunction(() => document.querySelector('#time')?.textContent.startsWith('01:12'));
+    await loadExample(page);
     assert.match(await page.innerText('#time'), /^01:12/);
     assert.match(await page.innerText('#now'), /阿青/);
     assert.match(await page.innerText('#now'), /阿唱/);
@@ -236,10 +236,10 @@ async function main() {
 
     // Remove the dependency on the original input before checking reopen.
     await fileAction(page, 'new');
-    await page.waitForFunction(() => !document.querySelector('#tracks .clip'));
+    await page.waitForFunction(() => !working && !count() && !document.querySelector('#tracks .clip'));
     fs.renameSync(files.wav, files.wav + '.moved');
     await fileAction(page, 'open');
-    await page.waitForFunction(() => document.querySelector('#head2').textContent.includes('阿青'));
+    await page.waitForFunction(() => !working && document.querySelector('#head2')?.textContent.includes('阿青'));
     assert.equal(await page.locator('#tracks .clip').count(), 0);
     await fileAction(page, 'open');
     await page.waitForSelector(clip(2));

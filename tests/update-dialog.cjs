@@ -3,6 +3,7 @@
 // Exercise the actual editor with a private profile. All project saves and
 // updater calls stop at the main-process test doubles, including packaged runs.
 const { _electron } = require('playwright-core');
+const { waitForEditor } = require('./ui-helpers.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -108,7 +109,9 @@ async function run() {
       );
     };
     const edit = async () => {
-      await page.waitForFunction(() => document.getElementById('time')?.textContent.includes('01:12'));
+      await waitForEditor(page);
+      await click('addMember');
+      await page.waitForFunction(() => !working && count() === 1);
       await page.fill('#name', '未保存的歌手');
       await page.locator('#name').blur();
       await actions(['dirty', true]);

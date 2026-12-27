@@ -277,7 +277,7 @@ for (const fadeBlack of [true, false])
   });
 
 test('opaque cards hide singer and lyric animations only while fully visible', () => {
-  const p = project();
+  const p = Model.resize(project(), 1);
   p.intro.opacity = p.outro.opacity = 100;
   p.rows[0] = [{ a: 1, b: 2 }];
   p.rows.at(-1).push({ a: 7, b: 12, text: '字幕' });

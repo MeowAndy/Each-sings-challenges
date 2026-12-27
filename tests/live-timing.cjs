@@ -2,10 +2,10 @@
 
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { runEditor } = require('./editor-driver.cjs');
+const { runExample } = require('./editor-driver.cjs');
 const { fileAction, seconds } = require('./ui-helpers.cjs');
 
-runEditor(async ({ app, page, dir, history, idle, shot }) => {
+runExample(async ({ app, page, dir, history, idle, shot }) => {
   const click = (id) => page.click('#' + id);
   const type = (id, value) => page.fill('#' + id, value);
   const key = (k) => page.keyboard.press(k);

@@ -210,7 +210,7 @@ const Workspace = (() => {
   function stepOption(input, direction) {
     const options = input.options;
     for (let i = input.selectedIndex + direction; i >= 0 && i < options.length; i += direction) {
-      if (options[i].matches(':disabled, [hidden]')) continue;
+      if (options[i].matches(':disabled, [hidden], [aria-haspopup="dialog"]')) continue;
       input.selectedIndex = i;
       return;
     }

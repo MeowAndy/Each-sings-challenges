@@ -13,7 +13,7 @@ const Group = (() => {
     if (!c || c.a >= p.duration) return null;
     return { a: c.a, b: Math.min(p.duration, c.b) };
   }
-  const label = (c) => fmt(c.a, 2) + ' – ' + fmt(c.b, 2);
+  const label = (c) => Workspace.timeCode(c.a) + ' – ' + Workspace.timeCode(c.b);
   function reset() {
     rows.clear();
     range = null;
@@ -45,6 +45,7 @@ const Group = (() => {
     const lane = $('lane' + count());
     if (!lane) return;
     const cues = span && Intervals.lyricRange(p.rows[count()], span.a, span.b);
+    lane.classList.toggle('lyricBatch', cues?.length > 1);
     // The track is rebuilt after edits. During a drag only update changed edges.
     const nodes = lane.children;
     const old = highlighted?.head === nodes[0] ? highlighted : null;
@@ -69,10 +70,20 @@ const Group = (() => {
     if (!span) return;
     for (const i of ids) {
       const box = el('div', 'timeBox' + (preview ? ' previewOn' : ''));
-      box.style.left = (100 * span.a) / p.duration + '%';
-      box.style.width = (100 * (span.b - span.a)) / p.duration + '%';
+      positionClip(box, span);
       $('lane' + i)?.append(box);
     }
+  }
+  // The picked indices are stable during a rigid move. Keep the selection
+  // and its overlays in place instead of rebuilding all checked singer rows.
+  function previewLyrics(span, delta, hint) {
+    range = span;
+    for (const box of $$('.timeBox')) positionClip(box, span);
+    Workspace.setSpan(span.a, span.b);
+    $('rangeTime').textContent = label(span);
+    const shift = delta ? (delta < 0 ? '左移 ' : '右移 ') + Math.abs(delta) + ' 秒' : '原位置';
+    $('slot').textContent = shift;
+    $('targetNames').title = $('targetNames').textContent = [shift, hint, 'Esc 取消'].filter(Boolean).join(' · ');
   }
   function render() {
     if (range && range.a >= p.duration) range = null;
@@ -95,10 +106,11 @@ const Group = (() => {
     $('rangeTime').textContent = c ? label(c) : '左键拖出亮起段，右键拖出选区';
     $('targetNames').title = $('targetNames').textContent = ids.length
       ? ids.map(display).join('、')
+      : cues?.length > 1 ? '左键拖动整组 · 按住 Alt 保留邻句时间'
       : cues ? '删除整句，其他歌词不移位' : '点击“多人编辑”选择歌手';
     $('useLyric').hidden = !!cues;
     $('words').placeholder = cues?.length
-      ? '已选 ' + cues.length + ' 句歌词，双击单句可改字'
+      ? '已选 ' + cues.length + ' 句歌词，' + (cues.length > 1 ? '左键拖动可整体移动，' : '') + '双击单句可改字'
       : '在金色歌词轨拖出一个区间';
     $('dropLyrics').hidden = !cues;
     $('dropLyrics').title = Shortcuts.label('drop') || '删除高亮的整句歌词';
@@ -457,6 +469,7 @@ const Group = (() => {
     clearTracks,
     splitTargets,
     selectedLyrics,
+    previewLyrics,
     preview,
     finish,
     put,

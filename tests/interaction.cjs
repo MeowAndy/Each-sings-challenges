@@ -1,4 +1,4 @@
-const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
+const { loadExample, fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const path = require('node:path'),
   fs = require('node:fs'),
@@ -37,7 +37,7 @@ const delay = (t) => new Promise((r) => setTimeout(r, t));
         filePaths: [path.join(dir, '合唱.escproj')],
       });
     }, dir);
-    await pg.waitForFunction(() => document.querySelector('#time').textContent.includes('01:12'));
+    await loadExample(pg);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1250, 680));
     await delay(200);
     await pg.screenshot({ path: path.join(dir, 'compact.png') });
@@ -81,7 +81,7 @@ const delay = (t) => new Promise((r) => setTimeout(r, t));
     await delay(180);
     await fileAction(pg, 'new');
     await fileAction(pg, 'open');
-    await pg.waitForFunction(() => p.people[2].name === '测试歌手');
+    await pg.waitForFunction(() => p.people[2]?.name === '测试歌手');
     assert(await ev('p.people[0].art.startsWith("data:image/webp")'));
     console.log('image project opened');
     await click('head8');

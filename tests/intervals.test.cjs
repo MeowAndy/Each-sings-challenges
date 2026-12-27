@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
-const { edit, move, retimeLyric, lyricRange } = require('../src/intervals.js');
+const { edit, move, retimeLyric, lyricRange, moveLyricRange } = require('../src/intervals.js');
 
 const clips = (...pairs) => pairs.map(([a, b]) => ({ a, b }));
 
@@ -19,6 +19,30 @@ test('lyric selection includes partial cues but excludes touching endpoints or g
   assert.deepEqual(lyricRange(list, 4, 5), { first: 4, length: 0 });
   const dense = Array.from({ length: 15000 }, (_, i) => ({ a: i / 100, b: (i + 1) / 100 }));
   assert.deepEqual(lyricRange(dense, 6.28, 52.58), { first: 628, length: 4630 });
+});
+
+test('a batch shifts by one offset, using gaps before trimming either outside neighbor', () => {
+  const list = Object.freeze(clips([1, 4], [5.017, 7], [8.5, 10], [11, 13.123], [14, 19]).map(Object.freeze));
+  const shift = (delta, trim) => moveLyricRange(list, { first: 1, length: 3 }, delta, 20, trim);
+  assert.deepEqual(shift(0.305), { a: 5.322, b: 13.428, prevEnd: 4, nextStart: 14, delta: 0.305 });
+  assert.deepEqual(shift(-2), { a: 3.017, b: 11.123, prevEnd: 3.017, nextStart: 14, delta: -2 });
+  assert.deepEqual(shift(90), { a: 10.794, b: 18.9, prevEnd: 4, nextStart: 18.9, delta: 5.777 });
+  assert.equal(shift(-90).a, 1.1);
+  assert.equal(shift(-90, false).a, 4);
+  assert.equal(shift(90, false).b, 14);
+  assert.equal(shift(0).delta, 0);
+  assert.equal(moveLyricRange(list, { first: 2, length: 0 }, 2, 20), null);
+});
+
+test('group shifts respect project bounds, short outside cues and a hidden tail', () => {
+  const list = clips([1, 1.02], [1.02, 3], [3, 7], [7, 7.002]);
+  const shift = (delta, duration) => moveLyricRange(list, { first: 0, length: 4 }, delta, duration);
+  assert.deepEqual(shift(-10, 12), { a: 0, b: 6.002, prevEnd: undefined, nextStart: undefined, delta: -1 });
+  assert.equal(shift(10, 12).delta, 4.998);
+  assert.equal(shift(1, 7.001).delta, 0);
+  assert.equal(shift(-0.4, 7.001).b, 6.602);
+  for (const delta of [-1, 1])
+    assert.equal(moveLyricRange(list, { first: 1, length: 2 }, delta, 12).delta, 0);
 });
 
 test('a lyric roll keeps the two outside boundaries and preserves millisecond precision', () => {

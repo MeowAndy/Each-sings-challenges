@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { seconds, handleQuestions } = require('./ui-helpers.cjs');
+const { loadExample, seconds, handleQuestions } = require('./ui-helpers.cjs');
 
 const root = path.resolve(__dirname, '..');
 const exe = process.env.ESC_EXE;
@@ -42,7 +42,7 @@ async function run(reopen) {
       });
     const theme = () => page.locator('html').getAttribute('data-style');
     const focus = () => page.evaluate(() => document.activeElement.id);
-    await page.waitForFunction(() => document.getElementById('time')?.textContent === '01:12.00');
+    await loadExample(page);
     assert.equal(await page.locator('.lyr .clip').count(), 12);
     const info = await page.evaluate(() => desktop.info());
     console.log(info, 'reopen', reopen);

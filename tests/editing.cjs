@@ -1,5 +1,5 @@
 'use strict';
-const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
+const { loadExample, fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const path = require('node:path'),
   fs = require('node:fs'),
@@ -54,7 +54,7 @@ for (const [duration, dest] of [
       await idle();
     };
   try {
-    await pg.waitForFunction(() => document.querySelector('#time').textContent.includes('01:12'));
+    await loadExample(pg);
     const legacy = path.resolve('output/亮起演示.escproj');
     if (fs.existsSync(legacy)) {
       await selectFile(legacy);
@@ -62,7 +62,7 @@ for (const [duration, dest] of [
       await pg.waitForFunction(() => !working && p.fadeMs === 0);
       await test('p.people.length===8&&p.rows.length===9&&p.rows.some(r=>r.length>0)');
       await pg.reload();
-      await pg.waitForFunction(() => document.querySelector('#time').textContent.includes('01:12'));
+      await loadExample(pg);
       console.log('Legacy file loaded.');
     }
     await click('head2');
@@ -168,7 +168,7 @@ for (const [duration, dest] of [
       "p.people[2].harmony.art.startsWith('data:image/webp')&&p.people[2].harmony.name==='小合声'&&p.lyric.font==='ESCMaShan'&&past.length===0"
     );
     await pg.reload();
-    await pg.waitForFunction(() => document.querySelector('#time').textContent.includes('01:12'));
+    await loadExample(pg);
     await test("Shortcuts.label('mark')==='K'");
     await click('play');
     await test("$('selection').hidden");

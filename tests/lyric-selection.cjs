@@ -1,10 +1,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { runEditor } = require('./editor-driver.cjs');
+const { runExample } = require('./editor-driver.cjs');
 const { seconds } = require('./ui-helpers.cjs');
 
-runEditor(async ({ page, history, idle, shot }) => {
+runExample(async ({ page, history, idle, shot }) => {
   const clips = page.locator('.lyr .clip');
   const data = () => page.evaluate(() => ({ rows: p.rows, people: p.people, lyric: p.lyric }));
   const click = (id) => page.click('#' + id);

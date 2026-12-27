@@ -1,7 +1,7 @@
 'use strict';
 
 // Drive real Electron pointer and keyboard events. Only file dialogs are stubbed.
-const { fileAction, seconds, handleQuestions } = require('./ui-helpers.cjs');
+const { loadExample, fileAction, seconds, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -81,7 +81,7 @@ async function main() {
       await pg.waitForFunction(() => !drag && !working);
     }
 
-    await pg.waitForFunction(() => document.getElementById('time').textContent.startsWith('01:12'));
+    await loadExample(pg);
     const original = await rows();
     const lyrics = original[8];
     assert.equal(lyrics[7].text, '第二句示例');

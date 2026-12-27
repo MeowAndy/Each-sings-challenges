@@ -633,8 +633,25 @@ dialog p {
   grid-template-columns: minmax(0, 1fr);
 }
 #noPeople {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: clamp(16px, 5vh, 54px) 10px;
   font-size: 13px;
   color: var(--dim);
+}
+#noPeople b {
+  font-size: 15px;
+  color: var(--normal);
+}
+#noPeople button {
+  margin-top: 6px;
+  color: var(--mint);
+  background: var(--tint);
+}
+#members:empty {
+  display: none;
 }
 #members {
   position: relative;
@@ -2023,12 +2040,20 @@ details[open] summary > [data-icon='chevron-right'] {
   gap: 4px 12px;
   align-items: center;
 }
-#scene .bgMini img {
+#bgPreview {
   grid-row: 1 / 3;
+  background: #0b1b22;
+  border-radius: 6px;
+  overflow: hidden;
+}
+#scene .bgMini img,
+#bgPreview {
   width: 100%;
   height: 58px;
+}
+#scene .bgMini img {
+  display: block;
   object-fit: cover;
-  border-radius: 6px;
 }
 #scene .bgMini span {
   font-size: 14px;
@@ -2392,6 +2417,18 @@ details[open] summary > [data-icon='chevron-right'] {
   box-shadow: inset 0 0 0 1.5px var(--gold);
   font-weight: 600;
 }
+/* Narrow lyrics can be almost entirely handles. A batch owns the full
+   surface of each cue, so even these short clips have a usable grip. */
+.lyr.lyricBatch .lyricPicked i {
+  display: none;
+}
+.lyr.lyricBatch .lyricPicked {
+  z-index: 1;
+}
+#tracks.movingLyrics,
+#tracks.movingLyrics * {
+  cursor: grabbing;
+}
 .harmonyLane .clip {
   background: var(--purpleClip);
   box-shadow: none;
@@ -2447,6 +2484,9 @@ details[open] summary > [data-icon='chevron-right'] {
   border-color: var(--gold);
   border-radius: 5px;
   box-shadow: none;
+}
+.lane.lyr.lyricBatch .timeBox {
+  background: color-mix(in srgb, var(--gold) 9%, transparent);
 }
 #rangeBar.lyricRange {
   background: color-mix(in srgb, var(--caption) 58%, var(--panel));
@@ -2985,6 +3025,11 @@ dialog .link {
   font-size: 29px;
   font-weight: 500;
 }
+/* Catalog PNGs have white ink. A second, unshifted pass reinforces the
+   translucent strokes of thin faces at thumbnail size without a halo. */
+:root[data-style='day'] #fontDlg img.fontSample {
+  filter: brightness(0.14) drop-shadow(0 0 0 color-mix(in srgb, var(--fg) 70%, transparent));
+}
 .fontPick.active .fontUse {
   font-weight: 620;
 }
@@ -3124,6 +3169,24 @@ select option {
     color: var(--faint);
     cursor: default;
     opacity: 0.65;
+  }
+  #nameStyles-nameFont::picker(select) {
+    scroll-padding-top: 42px;
+    min-width: max(172px, anchor-size(width));
+  }
+  #nameLibrary {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    gap: 6px;
+    margin-bottom: 5px;
+    background: var(--panel);
+    color: var(--mint);
+    font-weight: 600;
+    box-shadow: 0 -6px var(--panel), 0 4px var(--panel), 0 5px var(--line);
+  }
+  #nameLibrary:is(:hover, :focus-visible) {
+    background: var(--tint);
   }
 }
 header {
@@ -4564,7 +4627,8 @@ body.largeRoster #people {
   #scene .divider {
     margin: 0;
   }
-  #scene .bgMini img {
+  #scene .bgMini img,
+  #bgPreview {
     height: 52px;
   }
 }

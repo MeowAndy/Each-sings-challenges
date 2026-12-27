@@ -1,7 +1,7 @@
 'use strict';
 // Exercise actual controls. Render a short, silent MP4 and compare the lyric
 // region of decoded frames to the very same times drawn by the editor.
-const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
+const { loadExample, fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -38,7 +38,7 @@ async function run() {
     const pick = (id, v) => page.selectOption('#' + id, v);
     const tab = (name) => page.click('[data-fx="' + name + '"]');
     const shot = (name) => page.screenshot({ path: path.join(dir, name + '.png') });
-    await page.waitForFunction(() => document.getElementById('time')?.textContent.includes('01:12'));
+    await loadExample(page);
     await click('head8');
     const tools = page.locator('#lyricTools button');
     assert.deepEqual(

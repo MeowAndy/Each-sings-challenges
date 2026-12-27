@@ -26,11 +26,11 @@ function clearTiming(q) {
   q.rows = Array.from({ length: q.people.length + 1 }, () => []);
   for (const person of q.people) if (person.harmony) person.harmony.clips = [];
 }
-let p = Model.create(true),
-  t = 72,
-  row = 2,
-  idx = 0,
-  person = 2,
+let p = Model.create(),
+  t = 0,
+  row = 0,
+  idx = -1,
+  person = 0,
   media = null,
   bytes = null;
 let playing = false,
@@ -49,7 +49,7 @@ let past = [],
   editingNode = null,
   editingWheel = false,
   editAt = 0,
-  selectedLayer = 'avatars',
+  selectedLayer = null,
   transitioning = false,
   marker = null;
 const selected = () => listFor(row)?.[idx];
@@ -568,7 +568,22 @@ function fontGallery(name) {
     },
   });
 }
-action('nameLibrary', () => fontGallery(true));
+// This first row is an action. Restore the real font before the ordinary
+// input/history handler sees anything, including on keyboard activation.
+const namePicker = $('nameStyles-nameFont');
+const browseNames = new Option('浏览姓名字体库', '');
+browseNames.id = 'nameLibrary';
+browseNames.dataset.icon = 'typography';
+browseNames.setAttribute('aria-haspopup', 'dialog');
+namePicker.prepend(browseNames);
+namePicker.addEventListener('input', (event) => {
+  if (!browseNames.selected) return;
+  event.stopImmediatePropagation();
+  if (!who()) return;
+  namePicker.value = who().nameFont;
+  namePicker.focus({ preventScroll: true });
+  fontGallery(true);
+}, true);
 action('lyricLibrary', () => fontGallery(false));
 function editLyrics(art) {
   pause();
@@ -678,6 +693,7 @@ function sync() {
   $('personPanel').hidden = !count();
   $('noPeople').hidden = !!count();
   $('kind').textContent = isText ? '歌词区间' : isHarmony(row) ? '和声区间' : '亮起区间';
+  $('addInterval').textContent = isText ? '添加歌词' : '添加区间';
   $('chosenText').hidden = !isText;
   $('extraFaces').hidden = true;
   $('who').hidden = isText;
@@ -737,9 +753,13 @@ function sync() {
   $('project').value = p.title;
   $('ratio').value = p.ratio;
   $('duration').value = Workspace.timeCode(p.duration);
-  const bg = p.background || Stage.defaults().background;
-  if ($('bgThumb').getAttribute('src') !== bg) $('bgThumb').src = bg;
-  $('bgCaption').textContent = bg === Stage.defaults().background ? '山湖插画' : '自定义背景';
+  const bg = p.background;
+  $('bgThumb').hidden = !bg;
+  if (!bg) $('bgThumb').removeAttribute('src');
+  else if ($('bgThumb').getAttribute('src') !== bg) $('bgThumb').src = bg;
+  $('bgCaption').textContent = !bg ? '未添加背景' : bg === Stage.defaults().background ? '山湖插画' : '自定义背景';
+  $('background').textContent = bg ? '替换背景' : '添加背景';
+  $('original').textContent = bg ? '恢复山景' : '使用山景';
   $('song').textContent = p.audioName || '无声画面';
   $('song').title = p.audioName;
   const format = p.audioName?.match(/\.([A-Za-z0-9]{2,6})$/)?.[1].toUpperCase() || '音频';
@@ -946,7 +966,7 @@ function refreshClip(node, i, j) {
   positionClip(node, c);
   node.title = (i === count() ? c.text : display(i)) + '  ' + fmt(c.a, 3) + ' – ' + fmt(c.b, 3);
   if (i === count()) {
-    node.title += '\n单击选中，双击改字，按住右键拖动可多选';
+    node.title += '\n单击选中，双击改字。右键拖动多选，左键拖动整体移动';
     const title = '拖动分界线同时调整前后两句，按住 Alt 可单独调整';
     node.firstChild.title = list[j - 1]?.b === c.a ? title : '';
     node.lastChild.title = list[j + 1]?.a === c.b ? title : '';
@@ -1041,6 +1061,79 @@ function applyLyricTimes({ a, b, prevEnd, nextStart }) {
   Object.assign(list[idx], { a, b });
   if (prevEnd != null) list[idx - 1].b = prevEnd;
   if (nextStart != null) list[idx + 1].a = nextStart;
+}
+function beginLyricMove(e, block, x) {
+  const cues = Group.selectedLyrics();
+  if (!cues || cues.length < 2) return false;
+  const { first, length } = cues, last = first + length - 1;
+  const list = listFor(row);
+  // Entire picked clips count, even when the original marquee only touched
+  // their ends. A gap between picked clips is also part of the grip.
+  if (block ? !block.classList.contains('lyricPicked') : x < list[first].a || x >= list[last].b) return false;
+  drag = {
+    type: 'lyricMove', id: e.pointerId, x, left: e.clientX, cues, before: snapshot(),
+    trim: !e.altKey, delta: 0,
+  };
+  tracks.classList.add('movingLyrics');
+  return true;
+}
+function previewLyricMove(g, x) {
+  const original = g.before.project.rows[row];
+  const offset = Math.round((x - g.x) * 100) / 100;
+  const times = Intervals.moveLyricRange(original, g.cues, offset, p.duration, g.trim);
+  g.moved = true;
+  if (!times) return;
+  const limited = Math.sign(offset - times.delta);
+  if (times.delta === g.delta && limited === g.limited) return;
+  g.limited = limited;
+  const { first, length } = g.cues, last = first + length - 1;
+  const list = listFor(row), nodes = $('lane' + row).children;
+  g.delta = times.delta;
+  for (let j = first; j <= last; j++) {
+    list[j].a = round(original[j].a + g.delta);
+    list[j].b = round(original[j].b + g.delta);
+    positionClip(nodes[j], list[j]);
+  }
+  // Always restore both sides from the starting snapshot when reversing.
+  for (const [j, key, value] of [[first - 1, 'b', times.prevEnd], [last + 1, 'a', times.nextStart]]) {
+    if (value == null) continue;
+    list[j][key] = value;
+    const node = nodes[j];
+    if (node?.dataset.idx !== String(j)) continue;
+    positionClip(node, list[j]);
+    node.classList.toggle('linkedLyric', value !== original[j][key]);
+  }
+  const span = g.delta ? { a: times.a, b: Math.min(times.b, p.duration) } : g.before.group.range;
+  let hint = '';
+  if (limited < 0 && times.a === 0) hint = '已到开头';
+  else if (limited > 0 && times.b >= p.duration) hint = '已到结尾';
+  else if (limited) hint = g.trim ? '已到相邻歌词的最短时长' : '已贴齐相邻歌词';
+  else if (times.prevEnd !== original[first - 1]?.b) hint = '已缩短上一句';
+  else if (times.nextStart !== original[last + 1]?.a) hint = '已缩短下一句';
+  Group.previewLyrics(span, g.delta, hint);
+  activeKey = '';
+  seek(clamp(g.x + g.delta, times.a, times.b - 0.001));
+}
+function finishLyricMove(g, cancel = false) {
+  tracks.classList.remove('movingLyrics');
+  if (!g.moved && !cancel) return seek(snap(g.x));
+  if (cancel || !g.delta) {
+    p = g.before.project;
+    Group.restore(g.before.group);
+    seek(g.before.t);
+  } else recordHistory(g.before);
+  // No cue was inserted or removed. Refresh the affected titles/handles
+  // without throwing away a whole imported LRC or its scroll position.
+  const nodes = $('lane' + row).children;
+  const { first, length } = g.cues;
+  for (let j = Math.max(0, first - 1); j <= first + length; j++) {
+    const node = nodes[j];
+    if (node?.dataset.idx !== String(j)) continue;
+    node.classList.remove('linkedLyric');
+    refreshClip(node, row, j);
+  }
+  Group.render();
+  paint(true);
 }
 function previewLyricTimes(g, x) {
   // Preserve where the user grabbed the handle. Even a small nudge to the
@@ -1199,6 +1292,8 @@ tracks.onpointerdown = (e) => {
     Group.beginRight(e, i, c, x);
     return;
   }
+  // Resolve a batch before choose() clears the current right-drag range.
+  if (i === count() && beginLyricMove(e, block, x)) return;
   const type = !c ? 'new' : e.target.matches('.start') ? 'start' : e.target.matches('.end') ? 'end' : 'move';
   const a = c?.a ?? snap(x),
     b = c?.b ?? a;
@@ -1233,6 +1328,7 @@ tracks.onpointermove = (e) => {
     return;
   }
   if (!g.moved && Math.abs(e.clientX - g.left) < 2) return;
+  if (g.type === 'lyricMove') return previewLyricMove(g, x);
   if (g.type === 'cover') {
     const delta = ((e.clientX - g.left) * p.duration) / tracks.getBoundingClientRect().width;
     const next = CoverEditor.resize(g.old, g.side, delta);
@@ -1303,6 +1399,7 @@ tracks.onpointerup = (e) => {
     return;
   }
   if (g.type === 'range') return Group.endRight(g);
+  if (g.type === 'lyricMove') return finishLyricMove(g);
   if (g.span) return Group.finish(g);
   if (g.linkLyrics && g.moved) {
     if (g.c.a !== g.a || g.c.b !== g.b) remember(g.old);
@@ -1319,14 +1416,18 @@ tracks.onpointerup = (e) => {
 // A click selects a whole cue. Only explicit text editing gives Delete to the
 // textarea. Captured clicks are delivered to #tracks, so hit-test the cue.
 tracks.ondblclick = (e) => {
-  if (e.button !== 0 || row !== count() || !selected() || working || drag) return;
-  const clip = document.elementFromPoint(e.clientX, e.clientY)?.closest('.lyr .clip.chosen');
-  if (!clip || Number(clip.dataset.idx) !== idx) return;
+  if (e.button !== 0 || row !== count() || working || drag) return;
+  const clip = document.elementFromPoint(e.clientX, e.clientY)?.closest('.lyr .clip');
+  if (!clip) return;
+  const j = Number(clip.dataset.idx);
+  if (clip.matches('.lyricBatch .lyricPicked')) choose(row, listFor(row)[j], true);
+  if (!selected() || j !== idx) return;
   e.preventDefault();
   $('words').focus();
   $('words').select();
 };
 tracks.onpointercancel = () => {
+  if (drag?.type === 'lyricMove') finishLyricMove(drag, true);
   if (drag?.type === 'range') {
     Group.restore(drag.saved);
     ({ row, idx, person, selectedLayer, t } = drag.prev);
@@ -1343,6 +1444,14 @@ tracks.onpointercancel = () => {
 tracks.onlostpointercapture = () => {
   if (drag) tracks.onpointercancel();
 };
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || drag?.type !== 'lyricMove') return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const id = drag.id;
+  tracks.onpointercancel();
+  if (tracks.hasPointerCapture(id)) tracks.releasePointerCapture(id);
+}, true);
 $('zoom').oninput = () => {
   Workspace.refreshControl($('zoom'));
   tracks.style.width = +$('zoom').value * 100 + '%';
@@ -1380,7 +1489,8 @@ function hit(e) {
     if (i >= 0) return { type, i, box: boxes[type][i] };
   }
   for (const type of ['lyric', 'band'])
-    if (inside(boxes[type]) && (type === 'band' || active(count()))) return { type, box: boxes[type] };
+    if (inside(boxes[type]) && (type === 'band' ? p.band.opacity > 0 : active(count())))
+      return { type, box: boxes[type] };
   return null;
 }
 function showSelection() {
@@ -1648,6 +1758,7 @@ function pickImage(n) {
 }
 action('avatar', () => pickImage(person));
 action('multi', () => pickImage('multi'));
+action('importFaces', () => pickImage('multi'));
 action('background', () => pickImage(-1));
 async function updateArt(next) {
   await Stage.prepare(next);

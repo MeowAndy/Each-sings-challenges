@@ -1,7 +1,7 @@
 'use strict';
 // Online integration test for the public font repository. It uses a private
 // Electron profile and checks that the same project opens entirely offline.
-const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
+const { loadExample, fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -46,7 +46,7 @@ async function open(offline) {
     page.on('pageerror', (e) => errors.push(e.message));
     await handleQuestions(page, false);
     page.setDefaultTimeout(14500);
-    await page.waitForFunction(() => document.getElementById('time').textContent.includes('01:12'));
+    await loadExample(page);
     const click = (id) => page.click('#' + id);
     if (!offline) {
       await click('head8');
@@ -81,10 +81,11 @@ async function open(offline) {
       );
       assert.equal(fs.readdirSync(dest).filter((p) => p.endsWith('_OFL.txt')).length, 1);
       await click('head2');
-      await page.locator('#nameLibrary').evaluate((button) => {
-        for (let n = button; n; n = n.parentElement) if (n.tagName === 'DETAILS') n.open = true;
-      });
+      await page.click('details:has(#nameStyles) summary');
+      await click('nameStyles-nameFont');
       await click('nameLibrary');
+      await page.waitForSelector('#fontDlg[open]');
+      assert.equal(await page.innerText('#fontTitle'), '姓名字体库');
       await click('fontImport');
       await page.locator('.fontTile[data-family^=ESCLocal] .fontPick').click();
       await page.waitForFunction(() => !$('fontDlg').open);

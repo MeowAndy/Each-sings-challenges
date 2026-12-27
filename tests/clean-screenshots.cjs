@@ -43,6 +43,32 @@ if (directory(tmp)) {
   };
   for (const [suite, names] of Object.entries(captures)) clean(path.join(tmp, suite), runs, names);
   clean(tmp, /^fontcheck-[a-zA-Z0-9]{6}$/, ['catalog', 'error'], 'profile');
+  // Only the known UI probes and delivered copies in the local test folder.
+  // Never remove a proof until the fixed output holds the exact same picture.
+  const ui = path.join(tmp, 'redesign');
+  const proofs = path.join(ui, 'new-captures');
+  const output = path.resolve(tmp, '../output');
+  if (directory(ui) && directory(proofs) && directory(output)) {
+    const delivered = {
+      'blank-start': '浅色主界面',
+      'name-font-menu': '姓名字体菜单',
+      'font-day': '字体库-浅色',
+      'font-night': '字体库-深色',
+      'lyric-move': '歌词整体移动',
+      'lyric-selection': '歌词批量选择',
+    };
+    const copies = Object.keys(delivered).filter((name) => {
+      const src = path.join(proofs, name + '.png');
+      const dest = path.join(output, delivered[name] + '.png');
+      return [src, dest].every((f) => fs.lstatSync(f, { throwIfNoEntry: false })?.isFile()) &&
+        fs.readFileSync(src).equals(fs.readFileSync(dest));
+    });
+    clean(ui, /^new-captures$/, [
+      ...copies, 'blank-probe', 'blank-1070', 'blank-1510', 'scene-1070', 'scene-1510',
+      'name-prototype', 'name-scroll', 'name-menu-after', 'font-before', 'font-after',
+      'thin-before', 'thin-after', 'thin-light',
+    ]);
+  }
 }
 clean(os.tmpdir(), /^esc-controls-[a-zA-Z0-9]{6}$/, ['compact', 'export', 'bug'], 'test');
 clean(os.tmpdir(), /^esc-editing-[a-zA-Z0-9]{6}$/, ['fonts', 'harmony', 'keys', 'issue'], 'user');

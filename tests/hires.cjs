@@ -2,7 +2,7 @@
 
 // Exercise each export through Electron's UI. Keep the four clips short and
 // encode/decode sequentially to avoid concurrent 8K buffers.
-const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
+const { waitForEditor, fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const { spawnSync } = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -87,10 +87,12 @@ async function main() {
       const info = (await page.innerText('#videoInfo')).replace(/\s/g, '');
       assert(info.includes(w + '×' + h), info);
     };
-    await page.waitForFunction(() => document.getElementById('time')?.textContent.includes('01:12'));
+    await waitForEditor(page);
     await fileAction(page, 'new');
     await page.waitForFunction(() => !working && p.rows.every((r) => r.length === 0));
     await page.click('[data-tab="scene"]');
+    await page.click('#original');
+    await page.waitForFunction(() => !working && p.background === Stage.defaults().background);
     await page.fill('#duration', String(duration));
     await page.locator('#duration').blur();
     await page.waitForFunction((n) => p.duration === n, duration);

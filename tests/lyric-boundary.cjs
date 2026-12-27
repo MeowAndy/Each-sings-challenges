@@ -1,7 +1,7 @@
 'use strict';
 
 // Run against the development app or set ESC_EXE to a packaged build.
-const { seconds, handleQuestions } = require('./ui-helpers.cjs');
+const { loadExample, seconds, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -34,7 +34,7 @@ async function run() {
       ipcMain.handle('checkUpdates', () => ({ status: 'development' }));
     });
     await page.setViewportSize({ width: 1440, height: 860 });
-    await page.waitForFunction(() => document.querySelector('#time')?.textContent.includes('01:12'));
+    await loadExample(page);
     const clips = page.locator('.lane.lyr .clip');
     assert.equal(await clips.count(), 12);
     assert.match(await clips.nth(2).innerText(), /示例歌词 3/);

@@ -5,9 +5,9 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { fileAction } = require('./ui-helpers.cjs');
-const { runEditor } = require('./editor-driver.cjs');
+const { runExample } = require('./editor-driver.cjs');
 
-runEditor(async ({ app, page, dir, idle, shot }) => {
+runExample(async ({ app, page, dir, idle, shot }) => {
   const song = path.join(dir, '山湖之间 · 合唱版.wav');
   const save = path.join(dir, '保留原文件.escproj');
   const project = path.join(dir, '保存并退出.escproj');

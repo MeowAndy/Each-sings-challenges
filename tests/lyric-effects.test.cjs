@@ -88,7 +88,7 @@ test('animation sampling follows actual frame rate independent of fog, clips, an
   p.fadeMs = 0;
   p.fog = 0;
   p.lyric.fx = Model.lyricEffects({ motion: 'flip', motionMs: 200 });
-  p.rows[8] = [
+  p.rows[0] = [
     { a: 0, b: 1, text: 'A' },
     { a: 1, b: 2, text: 'B', style: style({ motion: 'none' }) },
     { a: 2, b: 4, text: 'C', style: style({ motion: 'karaoke' }) },

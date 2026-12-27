@@ -141,8 +141,9 @@ const TimelineUI = (() => {
     const target = byId('now');
     target.classList.toggle('none', !current.length && !cover);
     if (cover || !current.length) {
+      const inactive = count() ? '全部蒙灰' : '';
       target.title = target.textContent = !cover
-        ? '全部蒙灰'
+        ? inactive
         : cover.side === 'intro'
           ? '片头'
           : cover.black === 1

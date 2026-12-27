@@ -1,10 +1,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { runEditor } = require('./editor-driver.cjs');
+const { runExample } = require('./editor-driver.cjs');
 const { seconds } = require('./ui-helpers.cjs');
 
-runEditor(async ({ page, idle, history }) => {
+runExample(async ({ page, idle, history }) => {
   const click = (id) => page.click('#' + id);
   const value = (id) => page.inputValue('#' + id);
   const depth = () => page.evaluate(() => past.length);

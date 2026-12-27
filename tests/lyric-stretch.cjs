@@ -1,12 +1,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { runEditor } = require('./editor-driver.cjs');
+const { runExample } = require('./editor-driver.cjs');
 const { fileAction } = require('./ui-helpers.cjs');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
-runEditor(async ({ app, page, dir, history, idle, shot }) => {
+runExample(async ({ app, page, dir, history, idle, shot }) => {
   const read = () => page.evaluate(() => ({ lyric: p.lyric, band: p.band, rows: p.rows, depth: past.length }));
   const shape = () => page.locator('#selection').boundingBox();
   const clips = page.locator('.lyr .clip');

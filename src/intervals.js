@@ -142,6 +142,23 @@ const Intervals = (() => {
     return { a: a / 1000, b: b / 1000, prevEnd, nextStart };
   }
 
-  return Object.freeze({ edit, move, retimeLyric, lyricRange });
+  // Treat the first start and last end as one rigid clip. Only the two
+  // outside neighbors can give up time, using the same rules as a single cue.
+  function moveLyricRange(clips, { first, length }, delta, duration, trim = true) {
+    const last = first + length - 1;
+    if (length < 1 || !clips[first] || !clips[last]) return null;
+    const prev = clips[first - 1], next = clips[last + 1];
+    const a = clips[first].a, b = clips[last].b;
+    // A shortened project can already hide part of the final line. Allow it
+    // to slide back in, without a jump or cutting off its hidden tail.
+    const limit = Math.max(b, duration);
+    let start = a + delta;
+    if (!trim) start = Math.max(prev?.b ?? 0, Math.min(start, (next?.a ?? limit) - (b - a)));
+    const times = retimeLyric([prev, { a, b }, next], 1, start, b, limit, 'move');
+    if (!times) return null;
+    return { ...times, delta: (ms(times.a) - ms(a)) / 1000 };
+  }
+
+  return Object.freeze({ edit, move, retimeLyric, lyricRange, moveLyricRange });
 })();
 if (typeof module !== 'undefined') module.exports = Intervals;

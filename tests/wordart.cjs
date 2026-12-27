@@ -2,7 +2,7 @@
 
 // Use a private Electron profile. Check remote sync, applying styles, offline
 // favorites and a real MP4 with a separate, independently editable style per cue.
-const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
+const { loadExample, fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs'),
@@ -87,7 +87,7 @@ async function run(offline) {
     page.on('pageerror', (e) => errors.push(e.message));
     await handleQuestions(page);
     page.setDefaultTimeout(20000);
-    await page.waitForFunction(() => document.getElementById('time')?.textContent.includes('01:12'));
+    await loadExample(page);
     const click = (key) => page.click('#' + key);
     const cards = page.locator('#fxCards .artPick:visible');
     if (offline) {

@@ -129,7 +129,7 @@
           <div data-icon="mouse">左键拖动亮起，右键选择区间</div>
         </div>
         <div class="tip" id="lyricTimingTip" hidden>
-          <div data-icon="mouse">单击选句，双击改字，右键拖动多选</div>
+          <div data-icon="mouse">右键拖动多选，左键拖动整组</div>
           <div data-icon="link">拖动分界线联动，按住 Alt 单独调整</div>
         </div>
       </aside>
@@ -176,7 +176,11 @@
             </button>
           </div>
           <div id="members"></div>
-          <div id="noPeople" hidden>当前没有歌手。点击“添加”或设置总人数。</div>
+          <div id="noPeople" hidden>
+            <b>还没有歌手</b>
+            <span>每张头像对应一位歌手</span>
+            <button id="importFaces" data-icon="photo">批量导入头像</button>
+          </div>
           <div id="personPanel">
             <div class="row selectedUser">
               <label class="inline"
@@ -208,7 +212,6 @@
             </details>
             <details>
               <summary data-icon="letter-case">姓名样式与位置<i data-icon="chevron-right"></i></summary>
-              <button id="nameLibrary" class="link">浏览姓名字体库</button>
               <div id="nameStyles"></div>
               <button id="nameBatch">姓名样式应用到所有人</button>
             </details>
@@ -257,7 +260,7 @@
           <div class="divider"></div>
           <h2>背景与灰雾</h2>
           <div class="bgMini">
-            <img id="bgThumb" alt="" />
+            <div id="bgPreview"><img id="bgThumb" alt="" hidden /></div>
             <span id="bgCaption"></span>
             <div class="pair">
               <button id="background" data-icon="photo">替换背景</button
@@ -749,7 +752,7 @@
         连续滚动同一个工程参数，按一次 Ctrl+Z 即可撤销。
       </p>
       <p>
-        在起止时间、总时长或播放时间上滚动，每格 0.1 秒。按住 Shift 每格 1 秒，Alt 每格 0.01 秒。已有区间和右键选区会实时更新。Esc 取消本次调整，Ctrl+Z 一次撤销。空白处可预览时间范围，按回车或点“添加区间”新建。
+        在起止时间、总时长或播放时间上滚动，每格 0.1 秒。按住 Shift 每格 1 秒，Alt 每格 0.01 秒。已有区间和右键选区会实时更新。Esc 取消本次调整，Ctrl+Z 一次撤销。空白处可预览时间范围，按回车添加歌词或亮起区间。
       </p>
       <p>
         在时间轴左侧拖动每行下边缘，或把鼠标放在行名上按 Alt 滚轮，单独调整轨道高度。按住 Shift 拖动歌手或和声可统一调整。
@@ -757,16 +760,21 @@
       </p>
       <h2>从一首歌开始</h2>
       <p>
-        在“人物”顶部设置 0–100
-        人。增减时可保留原位置。单独拖动头像、姓名、歌词或白底，绿色边框标记人物，金色边框标记歌词。“自动排列”只重排人物，“恢复布局”同时重置歌词位置和白底。
+        启动和新建工程时画布为空。导入音频后，时间轴自动匹配歌曲时长。可在“人物”里批量导入头像，或设置 0–100 人。打开“姓名样式与位置”，在“姓名字体”下拉菜单顶部点“浏览姓名字体库”。
+      </p>
+      <p>
+        到“画面”添加背景。歌词白底默认透明，调高“歌词白底”中的不透明度即可显示。单独拖动头像、姓名、歌词或白底，绿色边框标记人物，金色边框标记歌词。“自动排列”只重排人物，“恢复布局”同时重置歌词位置和白底。
       </p>
       <h2>画出谁在唱</h2>
       <p>
         在歌手轨拖出亮起区间，拖两端调时间，拖中间平移。也可在播放时按两次标记键。和声小头像跟随主唱，画出紫色区间后独立亮起，清空和声轨恢复跟随。可在“画面”中调整过渡时间。
       </p>
-      <h2>选择和删除歌词</h2>
+      <h2>选择、移动和删除歌词</h2>
       <p>
-        单击金色歌词块选中整句，按住右键拖动可选中多句。按 Delete 或点“删除所选歌词”会删除高亮的整句及其时间块，其他句子和歌手不移位。按 Esc 退出框选，Ctrl+Z 可一次撤销整批删除。
+        单击金色歌词块选中整句，按住右键拖动可选中多句。在任一高亮歌词上按住左键拖动，整组会一起移动，保留每句的时长和句间空隙。碰到相邻歌词时会缩短邻句，按住 Alt 再拖动可保留邻句时间。松手后仍可继续移动。
+      </p>
+      <p>
+        拖动中按 Esc 取消移动，松手后按 Esc 退出框选。按 Delete 或点“删除所选歌词”会删除高亮的整句及其时间块，其他句子和歌手不移位。Ctrl+Z 可一次撤销整组移动或删除。
         双击歌词块或点右侧文字框改字，在框内按 Delete 只删字。新工程的歌词默认淡入，可在“文字效果”的动效页调整，也可以导入 LRC。
       </p>
       <h2>拉伸歌词</h2>
