@@ -22,7 +22,48 @@ let win,
   closing = false,
   currentPath = null,
   lastOutput = null;
-const title = '各唱各挑战';
+const preview = app.isPackaged && app.getVersion().includes('-preview.');
+const title = preview ? '各唱各挑战 试用版' : '各唱各挑战';
+// Desktop operations (exit, overwrite and opening GeZi) use the same styled
+// questions as the editor. Only a reply from our main frame can complete one.
+const questions = new Map();
+let questionId = 0, askingToClose = false;
+function askEditor(options) {
+  if (!win || win.isDestroyed() || win.webContents.isCrashed()) return Promise.resolve(0);
+  const id = ++questionId;
+  return new Promise((resolve) => {
+    questions.set(id, resolve);
+    win.webContents.send('editorQuestion', id, options);
+  });
+}
+function cancelQuestions() {
+  for (const resolve of questions.values()) resolve(0);
+  questions.clear();
+}
+async function confirmExit() {
+  if (askingToClose) return;
+  askingToClose = true;
+  try {
+    const answer = await askEditor(job ? {
+      kind: 'stopExport', icon: 'player-stop', danger: true, title: '停止导出并退出？',
+      message: '当前视频还没有导出完成。退出后将停止导出并清理临时画面。',
+      hint: dirty ? '工程中未保存的修改也会丢失。' : '', ok: '停止并退出',
+    } : {
+      kind: 'exit', icon: 'device-floppy', danger: true, title: '工程有未保存的修改',
+      message: '直接退出会丢失未保存的修改，已保存的文件不受影响。',
+      detail: currentPath ? path.basename(currentPath) : '', ok: '不保存并退出',
+    });
+    if (answer !== 1 && !(answer === 2 && !dirty && !job)) return;
+    if (closing || !win || win.isDestroyed()) return;
+    closing = true;
+    if (!job) return win.close();
+    job.cancel.abort();
+    if (!job.encoding) await cleanup(job).finally(() => win.close());
+  } finally {
+    askingToClose = false;
+  }
+}
+
 function create() {
   Menu.setApplicationMenu(null);
   const area = screen.getPrimaryDisplay().workAreaSize;
@@ -32,7 +73,7 @@ function create() {
     height: Math.min(940, area.height),
     minWidth: Math.floor(1070 * uiScale),
     minHeight: Math.floor(678 * uiScale),
-    backgroundColor: '#101414',
+    backgroundColor: '#e4e8ee',
     title,
     icon: resource('icon.ico'),
     show: false,
@@ -52,29 +93,17 @@ function create() {
     if (win.getContentBounds().height < 785) win.maximize();
     win.show();
   });
+  win.webContents.on('did-start-loading', cancelQuestions);
+  win.webContents.on('render-process-gone', cancelQuestions);
+  win.on('closed', cancelQuestions);
   win.on('close', (e) => {
     if (closing || (!dirty && !job)) return;
     e.preventDefault();
-    const index = dialog.showMessageBoxSync(win, {
-      type: 'warning',
-      message: job ? '导出还没完成，确定停止并退出？' : '工程有未保存的修改，确定退出？',
-      detail: dirty ? '未保存的修改将丢失。可先取消并按 Ctrl+S 保存。' : '已生成的临时文件将被清理。',
-      buttons: ['取消', '放弃并退出'],
-      cancelId: 0,
-      defaultId: 0,
-    });
-    if (index !== 1) return;
-    closing = true;
-    if (!job) {
-      win.close();
-      return;
-    }
-    job.cancel.abort();
-    if (!job.encoding) cleanup(job).finally(() => win.close());
+    confirmExit().catch((error) => console.error('退出确认失败', error));
   });
   win.loadFile(path.join(__dirname, 'index.html'));
 }
-app.setAppUserModelId('io.github.meowandy.eachsingschallenges');
+app.setAppUserModelId('io.github.meowandy.eachsingschallenges' + (preview ? '.preview' : ''));
 app.whenReady().then(create);
 app.on('window-all-closed', () => app.quit());
 function handle(name, fn) {
@@ -83,8 +112,14 @@ function handle(name, fn) {
     return fn(...args);
   });
 }
-handle('info', () => ({ version: app.getVersion() }));
-const integrations = { app, dialog, clipboard, shell, session, handle, window: () => win };
+handle('info', () => ({ version: app.getVersion(), preview }));
+handle('answerQuestion', (id, answer) => {
+  const resolve = questions.get(id);
+  if (!resolve) return;
+  questions.delete(id);
+  resolve(answer === 1 || answer === 2 ? answer : 0);
+});
+const integrations = { app, dialog, clipboard, shell, session, askEditor, handle, window: () => win };
 require('./gezi.cjs').registerGezi(integrations);
 require('./font-store.cjs').registerFonts(integrations);
 require('./wordart-store.cjs').registerWordArt(integrations);
@@ -145,13 +180,12 @@ async function savePath(base, ext, desc) {
   if (path.extname(f).toLowerCase() !== '.' + ext) {
     f += '.' + ext;
     if (await fs.stat(f).catch(() => null)) {
-      const a = await dialog.showMessageBox(win, {
-        message: '目标文件已存在，覆盖它吗？',
-        detail: f,
-        buttons: ['取消', '覆盖'],
-        cancelId: 0,
+      const answer = await askEditor({
+        kind: 'overwrite', icon: 'replace', danger: true, title: '覆盖已有文件？',
+        message: '这个位置已有同名文件。覆盖后无法通过撤销恢复原文件。',
+        detail: f, ok: '覆盖文件',
       });
-      if (a.response !== 1) return null;
+      if (answer !== 1) return null;
     }
   }
   return f;
@@ -269,7 +303,7 @@ handle('finish', async () => {
 
 let updates;
 function updateService() {
-  if (!app.isPackaged) throw Error('仅安装版支持更新。');
+  if (!app.isPackaged || preview) throw Error('仅正式安装版支持更新。');
   if (!updates) {
     const { createClient } = require('./update-client.cjs');
     const { createUpdates } = require('./updater.cjs');
@@ -287,7 +321,10 @@ function updateService() {
   }
   return updates;
 }
-handle('checkUpdates', () => (app.isPackaged ? updateService().check() : { status: 'development' }));
+handle('checkUpdates', () => {
+  if (preview) return { status: 'preview' };
+  return app.isPackaged ? updateService().check() : { status: 'development' };
+});
 handle('downloadUpdate', (discard) => updateService().download(discard));
 handle('cancelUpdate', () => updateService().cancel());
 handle('installUpdate', (discard) => updateService().install(discard));

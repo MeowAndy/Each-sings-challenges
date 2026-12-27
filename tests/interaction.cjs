@@ -1,3 +1,4 @@
+const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const path = require('node:path'),
   fs = require('node:fs'),
@@ -23,7 +24,7 @@ const delay = (t) => new Promise((r) => setTimeout(r, t));
     errors.push(e);
     console.log(e.message);
   });
-  pg.on('dialog', (d) => d.accept());
+  await handleQuestions(pg);
   try {
     await app.evaluate(({ dialog }, dir) => {
       const path = { join: (a, b) => a + '/' + b };
@@ -35,7 +36,6 @@ const delay = (t) => new Promise((r) => setTimeout(r, t));
         canceled: false,
         filePaths: [path.join(dir, '合唱.escproj')],
       });
-      dialog.showMessageBoxSync = () => 1;
     }, dir);
     await pg.waitForFunction(() => document.querySelector('#time').textContent.includes('01:12'));
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1250, 680));
@@ -77,10 +77,10 @@ const delay = (t) => new Promise((r) => setTimeout(r, t));
     await change('name', '测试歌手');
     await pg.setInputFiles('#img', path.join(dir, 'compact.png'));
     await pg.waitForFunction(() => p.people[0].art.startsWith('data:image/webp'));
-    await click('saveAs');
+    await fileAction(pg, 'saveAs');
     await delay(180);
-    await click('new');
-    await click('open');
+    await fileAction(pg, 'new');
+    await fileAction(pg, 'open');
     await pg.waitForFunction(() => p.people[2].name === '测试歌手');
     assert(await ev('p.people[0].art.startsWith("data:image/webp")'));
     console.log('image project opened');

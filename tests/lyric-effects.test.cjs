@@ -12,9 +12,30 @@ const style = (fx) => ({
   fx: Model.lyricEffects(fx),
 });
 
+test('new lyrics fade in but opening a legacy or explicitly static project preserves hard cuts', () => {
+  for (const demo of [false, true]) {
+    const p = Model.create(demo);
+    assert.equal(p.lyric.fx.motion, 'fade');
+    assert.equal(p.lyric.fx.motionMs, 400);
+    assert.deepEqual(Model.parse(Model.portable(p)).lyric.fx, p.lyric.fx);
+    p.lyric.fx.motion = 'none';
+    assert.equal(Model.parse(Model.portable(p)).lyric.fx.motion, 'none');
+    delete p.lyric.fx;
+    assert.equal(Model.parse(Model.portable(p)).lyric.fx, undefined);
+    p.lyric.fx = { fill: 'radial' };
+    p.rows.at(-1).splice(0, Infinity, { a: 0, b: 1, text: '保留', style: style({ motion: 'flip' }) });
+    const old = Model.parse(Model.portable(p));
+    assert.equal(old.lyric.fx.motion, 'none');
+    assert.equal(old.lyric.fx.fill, 'radial');
+    assert.equal(old.rows.at(-1)[0].style.fx.motion, 'flip');
+    delete p.rows.at(-1)[0].style.fx.motion;
+    assert.equal(Model.parse(Model.portable(p)).rows.at(-1)[0].style.fx.motion, 'none');
+  }
+});
+
 test('lyric effects survive storage, splitting, changing singer count and undo without leaking', () => {
   const p = Model.create(true);
-  assert.equal(Model.parse(Model.portable(p)).lyric.fx, undefined);
+  assert.equal(Model.parse(Model.portable(p)).lyric.fx.motion, 'fade');
   p.lyric.fx = Model.lyricEffects({ fill: 'linear', angle: 90, depth: 12, flipX: true });
   const cue = p.rows.at(-1)[0];
   cue.style = style({ fill: 'radial', shadow: 'glow', rotate: -15, motion: 'flip', outline: 3 });

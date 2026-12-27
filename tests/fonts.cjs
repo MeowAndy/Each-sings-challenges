@@ -1,6 +1,7 @@
 'use strict';
 // Online integration test for the public font repository. It uses a private
 // Electron profile and checks that the same project opens entirely offline.
+const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -34,7 +35,6 @@ async function open(offline) {
           filePaths: [first ? ((first = false), data) : file],
         });
         dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
-        dialog.showMessageBoxSync = () => 1;
         const s = session.fromPartition('esc-font-files', { cache: false });
         globalThis.fontRequests = [];
         s.webRequest.onCompleted((d) => fontRequests.push([new URL(d.url).hostname, d.statusCode]));
@@ -44,7 +44,7 @@ async function open(offline) {
     );
     page = await app.firstWindow();
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('dialog', (d) => d.dismiss());
+    await handleQuestions(page, false);
     page.setDefaultTimeout(14500);
     await page.waitForFunction(() => document.getElementById('time').textContent.includes('01:12'));
     const click = (id) => page.click('#' + id);
@@ -89,12 +89,12 @@ async function open(offline) {
       await page.locator('.fontTile[data-family^=ESCLocal] .fontPick').click();
       await page.waitForFunction(() => !$('fontDlg').open);
       assert.match(await page.evaluate(() => p.people[2].nameFont), /^ESCLocal/);
-      await click('saveAs');
+      await fileAction(page, 'saveAs');
       await page.waitForFunction(() => !working && !dirty);
       assert(fs.existsSync(project));
       if (process.env.ESC_REQUIRE_CATALOG) assert.match(status, /已同步/);
     } else {
-      await click('open');
+      await fileAction(page, 'open');
       await page.waitForFunction((id) => !working && p.lyric.font === id, remote.family);
       assert.deepEqual(await page.evaluate(() => FontLibrary.missing(p)), []);
       assert.equal(

@@ -164,7 +164,7 @@
   const label = (id) => active[id]?.filter(Boolean).map(display).join(' / ') || '';
   let initialized = false;
 
-  function init({ run, blocked = () => false }) {
+  function init({ run, blocked = () => false, cancelInputUndo = () => false }) {
     if (initialized) return;
     initialized = true;
     try {
@@ -176,16 +176,16 @@
     dlg.id = 'keysDlg';
     dlg.setAttribute('aria-labelledby', 'keysTitle');
     dlg.innerHTML = [
-      '<div class="keysHeading"><h1 id="keysTitle">快捷键设置</h1>',
+      '<div class="keysHeading"><h1 id="keysTitle" data-icon="keyboard">快捷键设置</h1>',
       '<input type="search" aria-label="搜索快捷键" placeholder="搜索操作或按键" autofocus></div>',
       '<div class="keysGroups" role="group" aria-label="操作分类"></div>',
       '<div class="keysColumns"><span>操作</span><span>主快捷键</span><span>备用键</span></div>',
       '<div class="keysRows"></div>',
       '<div class="keysNotice"><span role="status" aria-live="polite"></span>',
       '<button class="keysMove" hidden>改用此键</button></div>',
-      '<div class="keysBottom"><button class="keysReset">恢复默认</button>',
+      '<div class="keysBottom"><button class="keysReset" data-icon="restore">恢复默认</button>',
       '<div class="grow"></div><button class="keysCancel">取消</button>',
-      '<button class="primary keysApply">保存设置</button></div>',
+      '<button class="primary keysApply" data-icon="check">保存设置</button></div>',
     ].join('');
     document.body.append(dlg);
     const q = (selector) => dlg.querySelector(selector);
@@ -227,7 +227,16 @@
         cells.forEach(({ bind, clear }, i) => {
           const listening = bind === recording?.bind;
           const key = draft[c.id][i];
-          bind.textContent = listening ? '请按键…' : display(key) || '未设置';
+          if (listening || !key) bind.textContent = listening ? '请按键…' : '未设置';
+          else {
+            bind.replaceChildren();
+            for (const part of display(key).split('+')) {
+              const cap = document.createElement('kbd');
+              cap.textContent = part;
+              if (bind.childNodes.length) bind.append('+');
+              bind.append(cap);
+            }
+          }
           bind.classList.toggle('keysListening', listening);
           bind.classList.toggle('keysEmpty', !key && !listening);
           bind.setAttribute('aria-pressed', String(listening));
@@ -298,11 +307,12 @@
           refresh();
         });
         bind.setAttribute('aria-label', c.name + '的' + caption);
-        const clear = button(cell, 'keysClear', '×', () => {
+        const clear = button(cell, 'keysClear', '', () => {
           draft[c.id][i] = '';
           stop('已清空“' + c.name + '”的' + caption + '。');
           bind.focus();
         });
+        clear.dataset.icon = 'x';
         clear.title = '清空' + c.name + '的' + caption;
         clear.setAttribute('aria-label', clear.title);
         return { bind, clear };
@@ -389,13 +399,15 @@
           return assign(value);
         }
         if (blocked() || document.querySelector('dialog[open]')) return;
-        const editing = e.target.isContentEditable || e.target.matches?.('input,textarea,select');
+        if (document.querySelector('select:open')) return;
+        const editing = e.target.isContentEditable || e.target.matches?.('input,textarea,select,option');
         let id = resolve(active, chord(e), editing);
         if (!editing && e.key === 'Escape' && document.querySelector('main.large')) id = 'enlarge';
         if (!id) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         if (e.repeat && !repeatable.has(id)) return;
+        if (editing && id === 'undo' && cancelInputUndo()) return;
         if (editing) e.target.blur();
         run(id);
       },

@@ -2,6 +2,7 @@
 
 // Use a generated test tone. The analyser measures the editor's output before
 // a silent test-only sink, so a 200% preview never reaches the speakers.
+const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -47,7 +48,6 @@ async function main() {
     await app.evaluate(
       ({ dialog }, files) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [files.shift()] });
-        dialog.showMessageBoxSync = () => 1;
       },
       [wav, project]
     );
@@ -58,7 +58,7 @@ async function main() {
     page = await app.firstWindow();
     page.setDefaultTimeout(12000);
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('dialog', (d) => d.accept());
+    await handleQuestions(page);
     await page.waitForFunction(() => document.getElementById('time')?.textContent.includes('01:12'));
     await page.evaluate(() => {
       const connect = AudioNode.prototype.connect;
@@ -151,16 +151,16 @@ async function main() {
     await preview(0);
     await click('play');
     await saveTo(project);
-    await click('saveAs');
+    await fileAction(page, 'saveAs');
     await page.waitForFunction(() => !working && !dirty);
     const saved = await readProject(project);
     assert.equal(saved.project.volume, 150);
     assert.equal(saved.project.muted, true);
     assert.deepEqual(saved.audio, fs.readFileSync(wav));
-    await click('new');
+    await fileAction(page, 'new');
     await page.waitForFunction(() => !working && !media && window.volumeMeter.context.state === 'closed');
     await check(100);
-    await click('open');
+    await fileAction(page, 'open');
     await page.waitForFunction(() => !working && !!media);
     await check(150, true);
     await click('play');

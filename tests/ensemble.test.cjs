@@ -162,8 +162,62 @@ test('lyric width controls wrapping independently of the band, even without any 
   assert.deepEqual(narrow.band, original.band);
   assert.ok(narrow.lyric.w <= c.width * 0.4);
   assert.ok(narrow.lyric.h > original.lyric.h);
+  assert.deepEqual(Model.changes(p, 30), [...Array.from({ length: 13 }, (_, i) => i), 90]);
+  assert.equal(Model.transitioning(p, 0.2), true);
+  assert.equal(Model.transitioning(p, 0.4), false);
+  p.lyric.fx.motion = 'none';
   assert.deepEqual(Model.changes(p, 30), [0, 90]);
   assert.deepEqual(Model.parse(Model.portable(p)), p);
+});
+
+test('all four lyric handles hold their opposite edge through alignment, rotation and aspect ratio changes', () => {
+  for (const ratio of ratios) {
+    const c = canvas(...Model.size(ratio, 720));
+    const p = Model.create(true);
+    p.ratio = ratio;
+    p.rows.at(-1)[0].text = '歌词\n两行';
+    Object.assign(p.lyric.fx, { flipY: true, rotate: 18, skew: 10, depth: 6 });
+    for (const align of ['left', 'center', 'right']) {
+      const base = { ...p.lyric, align, width: 68, stretchX: 108, stretchY: 120, x: 50, y: 50 };
+      for (const corner of ['nw', 'ne', 'se', 'sw']) {
+        p.lyric = base;
+        const frame = Stage.lyricFrame(c, p, 1);
+        const { box } = frame;
+        const west = corner.endsWith('w'), north = corner.startsWith('n');
+        const dx = west ? -19 : 19, dy = north ? -7 : 7;
+        const change = Model.resizeLyric(base, frame, c, corner, dx, dy, false);
+        p.lyric = { ...base, ...change };
+        const after = Stage.layout(c, p, 1).lyric;
+        const near = (a, b) => assert.ok(Math.abs(a - b) < 0.02, [ratio, align, corner, a, b].join(' '));
+        near(after.w, box.w + 19);
+        near(after.h, box.h + 7);
+        near(after.x, box.x + (west ? -19 : 0));
+        near(after.y, box.y + (north ? -7 : 0));
+        const large = Stage.layout(canvas(...Model.size(ratio, 1440)), p, 1).lyric;
+        for (const key of ['x', 'y', 'w', 'h']) near(large[key], after[key] * 2);
+        const locked = Model.resizeLyric(base, frame, c, corner, dx, dy, true);
+        near(locked.stretchX / base.stretchX, locked.stretchY / base.stretchY);
+        const reversed = Model.resizeLyric(base, frame, c, corner, -dx * 1000, -dy * 1000, false);
+        assert.equal(reversed.stretchX, 10);
+        assert.equal(reversed.stretchY, 10);
+        assert.deepEqual(Model.resizeLyric(base, frame, c, corner, 0, 0, false), {});
+      }
+    }
+  }
+});
+
+test('stretch is optional in older projects, persists on save and resets with the layout', () => {
+  const p = Model.create(true);
+  delete p.lyric.stretchX;
+  delete p.lyric.stretchY;
+  const q = Model.parse(Model.portable(p));
+  assert.equal(q.lyric.stretchX, 100);
+  assert.equal(q.lyric.stretchY, 100);
+  Object.assign(q.lyric, { stretchX: 105.327, stretchY: 500 });
+  assert.deepEqual(Model.parse(Model.portable(q)), q);
+  Model.resetLayout(q);
+  assert.equal(q.lyric.stretchX, 100);
+  assert.equal(q.lyric.stretchY, 100);
 });
 
 test('harmony is independently timed, copied and positioned relative to its main portrait', () => {
@@ -285,6 +339,9 @@ test('invalid sizes, unknown artwork, invalid tails and overlapping harmony inte
     (p) => (p.fadeMs = 801),
     (p) => (p.fadeMs = -1),
     (p) => (p.lyric.width = 0),
+    (p) => (p.lyric.stretchX = 9),
+    (p) => (p.lyric.stretchY = 501),
+    (p) => (p.lyric.stretchX = NaN),
     (p) => (p.people[1].nameSide = 'outside'),
     (p) => (p.people[1].art = 'builtin:avatar:10'),
     (p) => (p.people[1].harmony.corner = 'center'),

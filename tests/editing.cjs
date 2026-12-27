@@ -1,4 +1,5 @@
 'use strict';
+const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const path = require('node:path'),
   fs = require('node:fs'),
@@ -31,10 +32,9 @@ for (const [duration, dest] of [
     errors.push(e);
     console.error(e);
   });
-  pg.on('dialog', (d) => d.accept());
+  await handleQuestions(pg);
   await app.evaluate(({ dialog }, file) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
-    dialog.showMessageBoxSync = () => 1;
   }, file);
   const selectFile = (src) =>
     app.evaluate(({ dialog }, src) => {
@@ -58,7 +58,7 @@ for (const [duration, dest] of [
     const legacy = path.resolve('output/亮起演示.escproj');
     if (fs.existsSync(legacy)) {
       await selectFile(legacy);
-      await click('open');
+      await fileAction(pg, 'open');
       await pg.waitForFunction(() => !working && p.fadeMs === 0);
       await test('p.people.length===8&&p.rows.length===9&&p.rows.some(r=>r.length>0)');
       await pg.reload();
@@ -143,7 +143,7 @@ for (const [duration, dest] of [
     await key('ArrowRight');
     await key('k');
     await test('p.rows[5].some(c=>c.a===73&&c.b===74)');
-    await click('saveAs');
+    await fileAction(pg, 'saveAs');
     await idle();
     await selectFile(wav);
     await click('load');
@@ -162,7 +162,7 @@ for (const [duration, dest] of [
     await redo();
     await test('p.duration===1&&media.duration===1');
     await selectFile(file);
-    await click('open');
+    await fileAction(pg, 'open');
     await idle();
     await test(
       "p.people[2].harmony.art.startsWith('data:image/webp')&&p.people[2].harmony.name==='小合声'&&p.lyric.font==='ESCMaShan'&&past.length===0"

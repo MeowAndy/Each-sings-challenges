@@ -99,13 +99,11 @@
     const mb = (ask.reduce((n, f) => n + f.size, 0) / 1048576).toFixed(1);
     if (
       ask.length &&
-      confirm(
-        '此工程用到 ' +
-          ask.length +
-          ' 款未缓存的在线字体（约 ' +
-          mb +
-          ' MB）。现在下载吗？取消后暂用备用字体。'
-      )
+      await Prompts.confirm({
+        icon: 'download', title: '下载工程所需字体？',
+        message: '这个工程用到 ' + ask.length + ' 款本机尚未缓存的在线字体，合计约 ' + mb + ' MB。',
+        hint: '取消后将暂时使用备用字体。', ok: '下载字体',
+      })
     ) {
       for (const f of ask) await load(f.family).catch(() => {});
     }

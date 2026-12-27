@@ -1,4 +1,5 @@
 'use strict';
+const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core'),
   path = require('node:path'),
   fs = require('node:fs'),
@@ -12,7 +13,7 @@ console.log('Roster check', d);
   });
   const pg = await app.firstWindow(),
     errors = [];
-  pg.on('dialog', (x) => x.accept());
+  await handleQuestions(pg);
   pg.on('pageerror', (e) => {
     errors.push(e);
     console.error(e);
@@ -20,7 +21,6 @@ console.log('Roster check', d);
   await app.evaluate(({ dialog }, dir) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir + '/组合.escproj'] });
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: dir + '/组合.escproj' });
-    dialog.showMessageBoxSync = () => 1;
   }, d);
   pg.setDefaultTimeout(4500);
   const ev = (s) => pg.evaluate(s),
@@ -50,7 +50,7 @@ console.log('Roster check', d);
     await pg.fill('#name', '歌手末位');
     await pg.fill('#a', '44.5');
     await pg.fill('#b', '73.5');
-    await click('apply');
+    await click('addInterval');
     await pg.waitForFunction(() => p.rows[19]?.[0]?.a === 44.5);
     await pg.waitForTimeout(120);
     assert(
@@ -64,11 +64,11 @@ console.log('Roster check', d);
     assert(await ev("p.rows[18][0].b===73.5 && p.people[2].name==='岚岚'"));
     await pg.keyboard.press('Control+z');
     await pg.waitForFunction(() => p.people.length === 20 && p.people[2].name === '阿青');
-    await click('saveAs');
+    await fileAction(pg, 'saveAs');
     await pg.waitForFunction(() => !working);
-    await click('new');
+    await fileAction(pg, 'new');
     await pg.waitForFunction(() => p.people.length === 8);
-    await click('open');
+    await fileAction(pg, 'open');
     await pg.waitForFunction(() => p.people.length === 20);
     assert(await ev("p.rows[19][0].b===73.5 && p.people[19].name==='歌手末位'"));
     for (const n of [32, 100, 3, 1, 0]) await setCount(n);

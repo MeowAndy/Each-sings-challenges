@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-style="day">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -7,8 +7,11 @@
       content="default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src blob:; font-src 'self'"
     />
     <title>各唱各挑战</title>
+    <script src="workspace.js"></script>
+    <link rel="stylesheet" href="icons.css" />
     <link rel="stylesheet" href="styles.css" />
     <script defer src="model.js"></script>
+    <script defer src="prompts.js"></script>
     <script defer src="export-profiles.js"></script>
     <script defer src="stage.js"></script>
     <script defer src="audio.js"></script>
@@ -18,11 +21,14 @@
     <script defer src="shortcuts.js"></script>
     <script defer src="intervals.js"></script>
     <script defer src="group.js"></script>
+    <script defer src="timing.js"></script>
+    <script defer src="track-heights.js"></script>
     <link rel="stylesheet" href="lyric-effects.css" />
     <script defer src="wordart-gallery.js"></script>
     <script defer src="lyric-effects.js"></script>
     <link rel="stylesheet" href="covers.css" />
     <script defer src="covers.js"></script>
+    <script defer src="timeline-ui.js"></script>
     <script defer src="editor.js"></script>
   </head>
   <body>
@@ -31,32 +37,49 @@
         <img class="productIcon" src="icon.png" alt="" />
         各唱各挑战
       </div>
-      <nav>
-        <button id="new">新建</button><button id="open">打开</button><button id="save">保存</button
-        ><button id="saveAs">另存为</button><button id="template">存为模板</button>
-        <button id="keySettings">快捷键</button><button id="checkTop">检查更新</button>
+      <nav aria-label="工程操作">
+        <div class="filePicker">
+          <button
+            id="files"
+            aria-haspopup="menu"
+            aria-controls="fileMenu"
+            aria-expanded="false"
+            data-icon="folder"
+          >
+            文件<i data-icon="chevron-down"></i>
+          </button>
+          <div id="fileMenu" role="menu" aria-label="文件" hidden>
+            <button role="menuitem" id="new" data-icon="file-plus">新建工程</button>
+            <button role="menuitem" id="open" data-icon="folder-open">打开工程或模板</button>
+            <button role="menuitem" id="saveAs" data-icon="device-floppy">另存为</button>
+            <button role="menuitem" id="template" data-icon="copy">存为模板</button>
+          </div>
+        </div>
+        <button id="save" data-icon="device-floppy">保存</button>
+        <div class="rule"></div>
+        <button id="keySettings" data-icon="keyboard">快捷键</button>
+        <button id="checkTop" data-icon="refresh">检查更新</button>
       </nav>
-      <div class="grow"></div>
-      <span id="dirty"></span><input id="project" maxlength="70" aria-label="工程名" title="修改工程名" />
-      <div class="grow"></div>
-      <button id="help">使用帮助</button
-      ><button id="export" class="primary">
-        <svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6" /></svg>导出视频
-      </button>
+      <label id="projectText">
+        <span id="dirty"></span>
+        <input id="project" maxlength="70" aria-label="工程名" title="修改工程名" placeholder="未命名工程" />
+        <i data-icon="pencil"></i>
+      </label>
+      <button id="theme" aria-label="切换到浅色界面" title="切换到浅色界面" data-icon="sun"></button>
+      <button id="help" data-icon="help-circle">帮助</button>
+      <div class="rule"></div>
+      <button id="export" class="primary" data-icon="upload">导出视频</button>
     </header>
     <main>
       <aside class="left">
         <div class="row">
-          <h2>音频</h2>
-          <button id="load" class="link">导入音频</button>
+          <h2>音频素材</h2>
+          <button id="load" data-icon="music-plus" class="link">导入音频</button>
         </div>
         <div id="songBox">
-          <svg viewBox="0 0 24 24">
-            <path d="M8 18V6l12-3v12M8 7l12-3" />
-            <ellipse cx="5" cy="18" rx="3" ry="2.6" />
-            <ellipse cx="17" cy="15" rx="3" ry="2.6" />
-          </svg>
-          <div><strong id="song"></strong><small id="songTime"></small></div>
+          <div class="songArt" data-icon="music"></div>
+          <div class="songInfo"><strong id="song"></strong><small id="songTime"></small></div>
+          <div id="miniAudio" aria-hidden="true" hidden></div>
         </div>
         <div id="volumeRow">
           <button id="mute" title="静音" aria-label="静音" aria-pressed="false">
@@ -82,74 +105,95 @@
           <h2 id="kind">亮起区间</h2>
           <b class="digital" id="measure"></b>
         </div>
-        <div id="chosen"><img id="who" alt="" /><b id="chooseName"></b><span id="slot"></span></div>
-        <div class="pair">
-          <label>开始（秒）<input id="a" type="number" step=".001" min="0" /></label>
-          <label>结束（秒）<input id="b" type="number" step=".001" min="0" /></label>
+        <div id="chosen">
+          <i id="chosenText" data-icon="subtitles" hidden></i>
+          <img id="who" alt="" />
+          <div id="extraFaces" hidden></div>
+          <b id="chooseName"></b><span id="slot"></span>
         </div>
-        <div class="pair">
-          <button id="apply">应用时间</button><button class="danger" id="drop">删除这段</button>
+        <div class="pair timeFields">
+          <label>开始时间<input id="a" class="timeCode" type="text" maxlength="14" /></label>
+          <i data-icon="arrow-right"></i>
+          <label>结束时间<input id="b" class="timeCode" type="text" maxlength="14" /></label>
         </div>
-        <button id="split">在播放头处分割</button>
-        <button id="mark">开始亮起</button>
+        <div class="pair applyBtns">
+          <span id="timeStatus" role="status">实时生效</span>
+          <button id="addInterval" data-icon="plus" hidden>添加区间</button>
+          <button class="danger" id="drop" data-icon="trash">删除这段</button>
+        </div>
+        <div id="another">
+          <button id="mark" data-icon="bulb"></button>
+          <button id="split" data-icon="scissors"></button>
+        </div>
         <div class="tip" id="singerTimingTip">
-          左键拖出亮起段，拖边缘改起止。右键单击选整段，按住右键拖选一部分。勾选多条轨道可以一起编辑。
+          <div data-icon="mouse">左键拖动亮起，右键选择区间</div>
         </div>
         <div class="tip" id="lyricTimingTip" hidden>
-          拖动两句之间的分界线，可同时调整前后两句。按住 Alt 再拖边缘，可单独缩短一句，留出空白。
+          <div data-icon="mouse">单击选句，双击改字，右键拖动多选</div>
+          <div data-icon="link">拖动分界线联动，按住 Alt 单独调整</div>
         </div>
       </aside>
       <section id="viewer">
         <div id="viewerTop">
-          <span>画面预览</span
-          ><select id="ratio" aria-label="画幅">
-            <option value="4:3">4:3　经典</option>
-            <option value="16:9">16:9　横屏</option>
-            <option value="9:16">9:16　竖屏</option>
-            <option value="1:1">1:1　方形</option>
-          </select>
-          <button id="editCovers" aria-haspopup="dialog">片头片尾</button>
+          <span>画面预览</span>
+          <div class="aspectPick" data-icon="aspect-ratio">
+            <select id="ratio" aria-label="画幅">
+              <option value="4:3">4:3　经典</option>
+              <option value="16:9">16:9　横屏</option>
+              <option value="9:16">9:16　竖屏</option>
+              <option value="1:1">1:1　方形</option></select
+            ><i data-icon="chevron-down"></i>
+          </div>
+          <button id="editCovers" data-icon="movie" aria-haspopup="dialog">片头片尾</button>
           <div class="grow"></div>
-          <button id="resetLayout">恢复布局</button
-          ><button id="enlarge" title="放大预览 (F)">放大预览</button>
+          <button id="resetLayout" data-icon="restore">恢复布局</button
+          ><button id="enlarge" data-icon="arrows-maximize" title="放大预览 (F)">放大预览</button>
         </div>
         <div id="screen">
           <canvas id="stage"></canvas>
           <div id="highlight" hidden></div>
-          <div id="selection" hidden></div>
+          <div id="selection" hidden>
+            <b data-corner="nw"></b><b data-corner="ne"></b><b data-corner="se"></b><b data-corner="sw"></b>
+          </div>
+          <div id="groupRings" aria-hidden="true"></div>
         </div>
       </section>
       <aside class="right">
         <div class="tabs">
-          <button data-tab="people">人物</button><button data-tab="lyrics">歌词</button
-          ><button data-tab="scene">画面</button>
+          <button data-tab="people" data-icon="users">人物</button
+          ><button data-tab="lyrics" data-icon="subtitles">歌词</button
+          ><button data-tab="scene" data-icon="photo">画面</button>
         </div>
         <section id="people">
           <div class="rosterBar">
-            <button id="countOpen" title="设置总人数"><b id="personCount">8 人</b> ▾</button>
-            <button id="addMember" class="link">＋ 添加</button>
-            <button id="removeMember" class="link danger">删除</button>
-            <button id="arrange" class="link" title="按当前人数重新排列头像和人名">自动排列</button>
+            <button id="countOpen" title="设置总人数">
+              <b id="personCount">8 人</b><i data-icon="chevron-down"></i>
+            </button>
+            <button id="addMember" data-icon="plus" class="link">添加</button>
+            <button id="removeMember" data-icon="trash" class="link danger">删除</button>
+            <button id="arrange" data-icon="layout-grid" class="link" title="按当前人数重新排列头像和人名">
+              自动排列
+            </button>
           </div>
           <div id="members"></div>
           <div id="noPeople" hidden>当前没有歌手。点击“添加”或设置总人数。</div>
           <div id="personPanel">
-            <div class="row">
+            <div class="row selectedUser">
               <label class="inline"
                 ><span id="place"></span><input id="name" maxlength="30" aria-label="姓名" /></label
-              ><button id="avatar">替换头像</button>
+              ><button id="avatar" data-icon="photo">替换头像</button>
             </div>
             <div id="faceStyles"></div>
-            <button id="addHarmony">＋ 添加和声头像</button>
+            <button id="addHarmony" data-icon="plus">添加和声头像</button>
             <details id="harmonyPanel" hidden>
-              <summary>和声头像与位置</summary>
+              <summary data-icon="microphone-2">和声头像与位置<i data-icon="chevron-right"></i></summary>
               <div class="row">
                 <label class="inline"
                   ><img id="harmonyFace" alt="" /><input
                     id="harmonyName"
                     aria-label="和声轨名称"
                     maxlength="30" /></label
-                ><button id="harmonyArt">替换头像</button>
+                ><button id="harmonyArt" data-icon="photo">替换头像</button>
               </div>
               <div id="harmonyStyles"></div>
               <small id="harmonyHint"></small>
@@ -159,128 +203,124 @@
               </div>
             </details>
             <details>
-              <summary>圆形裁切与位置</summary>
+              <summary data-icon="crop">圆形裁切与位置<i data-icon="chevron-right"></i></summary>
               <div id="crop"></div>
             </details>
             <details>
-              <summary>姓名样式与位置</summary>
+              <summary data-icon="letter-case">姓名样式与位置<i data-icon="chevron-right"></i></summary>
               <button id="nameLibrary" class="link">浏览姓名字体库</button>
               <div id="nameStyles"></div>
               <button id="nameBatch">姓名样式应用到所有人</button>
             </details>
             <div class="pair">
-              <button id="multi">批量换头像</button><button id="defaultArt">恢复插画</button>
+              <button id="multi" data-icon="replace">批量换头像</button
+              ><button id="defaultArt" data-icon="restore">恢复插画</button>
             </div>
           </div>
         </section>
         <section id="lyrics" hidden>
           <div class="row">
             <h2>当前歌词</h2>
-            <button id="importLrc">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></svg
-              >导入 LRC
-            </button>
+            <button id="importLrc" data-icon="download">导入 LRC</button>
           </div>
-          <textarea id="words" rows="2" maxlength="500" placeholder="在金色歌词轨拖出一个区间"></textarea>
+          <div id="phraseWrap">
+            <textarea id="words" rows="2" maxlength="500" placeholder="在金色歌词轨拖出一个区间"></textarea>
+            <small id="phraseNumber"></small>
+          </div>
           <div id="lyricTools" role="group" aria-label="歌词样式">
-            <button id="lyricEffects">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M3 6h6m4 0h8M3 17h10m4 0h4" />
-                <circle cx="11" cy="6" r="2" />
-                <circle cx="15" cy="17" r="2" /></svg
-              >文字效果
-            </button>
-            <button id="lyricLibrary">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M2 7V4h13v3M8.5 4v16M5 20h7M14 12v-2h8v2m-4-2v10m-2 0h4" /></svg
-              >字体库
-            </button>
-            <button id="lyricArt">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m2 20 7-16 7 16M5 14h8m5-12c0 4-1 5-4 5 3 0 4 1 4 5 0-4 1-5 4-5-3 0-4-1-4-5Z" /></svg
-              >艺术字
-            </button>
+            <button id="lyricEffects" data-icon="adjustments-horizontal">文字效果</button>
+            <button id="lyricLibrary" data-icon="typography">字体库</button>
+            <button id="lyricArt" data-icon="sparkles">艺术字</button>
           </div>
           <div class="row" id="lyricScope" hidden>
             <small>本句有独立效果</small><button class="link" id="inheritLyric">恢复跟随全曲</button>
           </div>
           <div id="textStyles"></div>
           <details>
-            <summary>歌词位置、描边与透明度</summary>
+            <summary data-icon="adjustments-horizontal">
+              位置、拉伸、描边与透明度<i data-icon="chevron-right"></i>
+            </summary>
             <div id="extraText"></div>
+            <button id="resetStretch" data-icon="restore">恢复歌词原比例</button>
           </details>
-          <details open>
-            <summary>歌词白底</summary>
+          <details>
+            <summary data-icon="layers-intersect">歌词白底<i data-icon="chevron-right"></i></summary>
             <div id="bandStyles"></div>
           </details>
         </section>
         <section id="scene" hidden>
-          <label
-            >视频总时长（秒）<input type="number" id="duration" step=".001" min=".1" max="86400"
+          <label class="durationField"
+            >视频总时长<input type="text" class="timeCode" id="duration" maxlength="14"
           /></label>
           <small id="lengthTip"></small>
-          <button id="follow">恢复为音频时长</button>
+          <button id="follow" data-icon="refresh">跟随音频时长</button>
           <div class="divider"></div>
           <h2>背景与灰雾</h2>
-          <div class="pair">
-            <button id="background">替换背景</button><button id="original">恢复山景</button>
+          <div class="bgMini">
+            <img id="bgThumb" alt="" />
+            <span id="bgCaption"></span>
+            <div class="pair">
+              <button id="background" data-icon="photo">替换背景</button
+              ><button id="original" data-icon="restore">恢复山景</button>
+            </div>
           </div>
           <div id="sceneStyles"></div>
           <small>灰雾只遮住未亮起的头像。姓名和歌词不受影响。</small>
         </section>
       </aside>
     </main>
-    <div id="resize" title="拖动调整时间轴高度"></div>
+    <div id="resize" title="拖动调整整个时间轴高度，双击恢复所有轨道的默认高度"></div>
     <section id="timeline">
       <div id="transport">
-        <button id="home" class="icon" title="回到开头 (Home)">
+        <button id="home" class="icon" aria-label="回到开头" title="回到开头 (Home)">
           <svg viewBox="0 0 24 24"><path d="M5 5v14M19 5 8 12l11 7z" /></svg>
         </button>
-        <button id="play" class="primary icon" title="播放 / 暂停 (空格)">
+        <button id="play" class="primary icon" aria-label="播放 / 暂停" title="播放 / 暂停 (空格)">
           <svg viewBox="0 0 24 24"><path id="playIcon" d="M7 4v16l13-8Z" /></svg>
         </button>
-        <span id="time"></span><span id="end"></span>
+        <span id="time" title="滚轮移动播放头，每格 0.1 秒，Shift 1 秒，Alt 0.01 秒"><b></b><span></span></span><span id="end"></span>
         <div id="now"></div>
         <div class="grow"></div>
-        <button id="chooseGroup" title="按歌手与和声选择多条轨道">
-          <svg viewBox="0 0 24 24">
-            <circle cx="9" cy="7" r="3.5" />
-            <path d="M2 20v-2a7 6 0 0 1 14 0v2M16 4a3.5 3.5 0 0 1 0 7M18 13a6 6 0 0 1 4 5v2" /></svg
-          ><span id="groupCount">多人编辑</span>
+        <button id="chooseGroup" title="按歌手与和声选择多条轨道" data-icon="users-group">
+          <span id="groupCount">多人编辑</span>
         </button>
-        <button id="undo" title="撤销 (Ctrl+Z)">撤销</button
-        ><button id="redo" title="重做 (Ctrl+Y)">重做</button><button id="clear">清空亮起区间</button>
+        <button id="undo" title="撤销 (Ctrl+Z)" data-icon="arrow-back-up"><span>撤销</span></button>
+        <button id="redo" title="重做 (Ctrl+Y)" data-icon="arrow-forward-up"><span>重做</span></button>
+        <button id="clear" data-icon="trash">清空亮起区间</button>
         <div id="zoomBox">
-          <span>−</span
-          ><input id="zoom" type="range" min="1" max="20" step=".5" value="1" aria-label="时间轴缩放" /><span
-            >+</span
-          ><button id="fit">适配</button>
+          <button id="lessZoom" aria-label="缩小时间轴" title="缩小时间轴" data-icon="minus"></button>
+          <input id="zoom" type="range" min="1" max="20" step=".5" value="1" aria-label="时间轴缩放" />
+          <button id="moreZoom" aria-label="放大时间轴" title="放大时间轴" data-icon="plus"></button>
+          <button id="fit" data-icon="arrows-horizontal">适配</button>
         </div>
       </div>
       <div id="rangeBar" hidden>
-        <b id="groupTitle"></b><span id="rangeTime"></span><span id="targetNames"></span>
-        <button id="useLyric" title="使用播放头所在的歌词时间">选中本句</button>
-        <button id="lightGroup" class="primary">同步亮起</button>
-        <button id="dimGroup">熄灭选段</button>
-        <button id="leaveGroup" title="退出多选与选区 (Esc)">退出 ×</button>
+        <b id="groupTitle" data-icon="users-group"></b><span id="rangeTime"></span
+        ><span id="targetNames"></span>
+        <button id="useLyric" data-icon="subtitles" title="使用播放头所在的歌词时间">选中本句</button>
+        <button id="dropLyrics" data-icon="trash" hidden>删除所选歌词</button>
+        <button id="lightGroup" data-icon="bulb" class="primary">同步亮起</button>
+        <button id="dimGroup" data-icon="bulb-off">熄灭选段</button>
+        <button id="leaveGroup" data-icon="x" title="退出多选与选区 (Esc)">退出</button>
       </div>
       <div id="rail">
         <div id="heads">
-          <div id="unit">分 / 秒</div>
-          <button id="coverTrackHead" hidden>片头片尾</button>
-          <div class="audioHead">音频</div>
+          <div id="unit" data-icon="clock">分 / 秒</div>
+          <button id="coverTrackHead" data-icon="movie" hidden>片头片尾</button>
+          <div class="audioHead" data-icon="waveform">音频</div>
         </div>
         <div id="scroll">
           <div id="tracks">
             <div id="scale"></div>
             <div id="coverTrack" hidden>
               <button id="coverIntroBar" data-cover="intro"><span>片头</span></button>
-              <span id="coverTrackTip">点击色块编辑，拖动调整时长</span>
+              <span id="coverTrackTip" title="点击色块编辑，拖动调整时长"></span>
               <button id="coverOutroBar" data-cover="outro"><span>片尾</span></button>
             </div>
-            <canvas id="wave"></canvas>
-            <div id="cursor"><i></i></div>
+            <div id="wave"><canvas id="waveBase"></canvas><canvas id="wavePlayed"></canvas></div>
+            <div id="cursor">
+              <div id="playhead"><i></i><span class="headTime"></span></div>
+            </div>
           </div>
         </div>
       </div>
@@ -293,8 +333,8 @@
     />
     <dialog id="groupDlg">
       <div class="row">
-        <h1>选择合唱成员</h1>
-        <button data-close>取消</button>
+        <h1 data-icon="users-group">选择合唱成员</h1>
+        <button data-close data-icon="x" aria-label="取消" title="取消"></button>
       </div>
       <p id="groupHint">勾选要一起编辑的歌手，和声可以单独选择。</p>
       <div class="row">
@@ -305,17 +345,18 @@
       <div class="row">
         <b id="picked"></b>
         <div class="pair">
-          <button id="confirmGroup">仅选择</button><button id="applyGroup" class="primary">选择并亮起</button>
+          <button id="confirmGroup">仅选择</button
+          ><button id="applyGroup" data-icon="bulb" class="primary">选择并亮起</button>
         </div>
       </div>
     </dialog>
     <dialog id="fxDialog" aria-label="歌词样式">
       <div class="row fxHeader">
         <div class="tabs" id="fxModes">
-          <button id="fxModeEdit">文字效果</button>
-          <button id="fxModeArt">艺术字</button>
+          <button id="fxModeEdit" data-icon="adjustments-horizontal">文字效果</button>
+          <button id="fxModeArt" data-icon="sparkles">艺术字</button>
         </div>
-        <button data-close class="link fxClose" aria-label="关闭歌词样式">×</button>
+        <button data-close class="link fxClose" data-icon="x" aria-label="关闭歌词样式"></button>
       </div>
       <div class="fxContent">
         <section class="fxView">
@@ -324,9 +365,9 @@
           </div>
           <div class="fxScreen"><canvas id="fxPreview"></canvas></div>
           <div class="inline fxPlayback">
-            <button id="fxPlay">播放本句</button>
+            <button id="fxPlay" data-icon="player-play">播放本句</button>
             <input id="fxTime" type="range" min="0" max="1000" step="1" aria-label="本句预览进度" />
-            <output id="fxClock"></output>
+            <output id="fxClock" for="fxTime"></output>
           </div>
         </section>
         <section id="fxTuning">
@@ -373,7 +414,7 @@
         </section>
       </div>
       <div class="row fxFooter">
-        <button class="link" id="fxReset">重置效果</button>
+        <button class="link" id="fxReset" data-icon="restore">重置效果</button>
         <div class="grow"></div>
         <label class="inline" id="fxOverride" hidden><input type="checkbox" id="fxAll" /><span></span></label>
         <select id="fxScope" aria-label="效果应用范围">
@@ -381,12 +422,12 @@
           <option value="cue">仅选中这句</option>
         </select>
         <button data-close>取消</button>
-        <button id="fxApply" class="primary">应用效果</button>
+        <button id="fxApply" data-icon="check" class="primary">应用效果</button>
       </div>
     </dialog>
     <dialog id="coverDlg" aria-labelledby="coverHeading">
       <div class="coverHead">
-        <h1 id="coverHeading">片头片尾</h1>
+        <h1 id="coverHeading" data-icon="movie">片头片尾</h1>
         <div class="tabs" id="coverSides">
           <button id="coverIntro" aria-pressed="true">片头</button>
           <button id="coverOutro" aria-pressed="false">片尾</button>
@@ -404,12 +445,12 @@
             <canvas id="coverPreview" aria-label="拖动画面移动文字，双击居中"></canvas>
           </div>
           <div class="row coverScrub">
-            <button id="coverPlay">播放预览</button>
+            <button id="coverPlay" data-icon="player-play">播放预览</button>
             <div class="coverRail">
               <div id="coverPhases"></div>
               <input type="range" id="coverSeek" min="0" max="1000" step="1" aria-label="预览时间" />
             </div>
-            <output class="digital" id="coverClock"></output>
+            <output class="digital" id="coverClock" for="coverSeek"></output>
           </div>
           <div class="coverTimes">
             <label
@@ -446,7 +487,7 @@
           <div class="inline coverFontRow">
             <label for="coverFont">字体</label>
             <select id="coverFont"></select
-            ><button id="coverLibrary">字体库</button>
+            ><button id="coverLibrary" data-icon="typography">字体库</button>
           </div>
           <div class="coverSlider">
             <label for="coverTitleSize">标题字号</label>
@@ -468,7 +509,7 @@
             <b>背景与蒙版</b>
             <div class="grow"></div>
             <button id="coverClearImage" class="link" hidden>移除图片</button>
-            <button id="coverPickImage">选择图片</button>
+            <button id="coverPickImage" data-icon="photo">选择图片</button>
             <input id="coverFile" type="file" accept="image/png,image/webp,image/jpeg" hidden />
           </div>
           <div class="coverSlider" id="coverBlurRow">
@@ -486,15 +527,15 @@
         </section>
       </div>
       <div class="coverFooter">
-        <button id="coverReset" class="link">重置片头</button>
+        <button id="coverReset" data-icon="restore" class="link">重置片头</button>
         <small id="coverSummary" role="status"></small>
         <button id="coverCancel">取消</button>
-        <button class="primary" id="coverApply">应用设置</button>
+        <button class="primary" id="coverApply" data-icon="check">应用设置</button>
       </div>
     </dialog>
     <dialog id="fontDlg" aria-labelledby="fontTitle">
       <div class="row fontHeader">
-        <h1 id="fontTitle">字体库</h1>
+        <h1 id="fontTitle" data-icon="typography">字体库</h1>
         <small id="fontConnection" role="status"></small>
         <div class="grow"></div>
         <button id="fontRefresh" title="从 GitHub 刷新字体目录">
@@ -503,9 +544,13 @@
         <button id="fontImport" title="选择一个或多个本地 TTF 文件">
           <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-7 5-5 5 5M4 15v5h16v-5" /></svg>导入 TTF
         </button>
-        <button class="fontClose" data-close title="关闭 (Esc)" aria-label="关闭字体库">
-          <svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></svg>
-        </button>
+        <button
+          class="fontClose"
+          data-close
+          title="关闭 (Esc)"
+          data-icon="x"
+          aria-label="关闭字体库"
+        ></button>
       </div>
       <div class="row fontTools">
         <div id="fontTabs" role="group" aria-label="字体来源">
@@ -603,12 +648,19 @@
     </dialog>
     <dialog id="exportDlg">
       <div class="row">
-        <h1>导出视频</h1>
-        <button data-close>关闭</button>
+        <h1 data-icon="upload">导出视频</h1>
+        <button data-close data-icon="x" aria-label="关闭" title="关闭"></button>
       </div>
       <div class="exportGrid">
-        <canvas id="mini"></canvas>
+        <div id="outputPreview">
+          <div class="outRow"><b>成片预览</b><span id="outputAspect"></span></div>
+          <div id="outputFrame"><canvas id="mini"></canvas></div>
+          <div class="outRow outMeta">
+            <span data-icon="file-music"><b id="outputName"></b></span><span id="outputDuration"></span>
+          </div>
+        </div>
         <div class="options">
+          <h2>视频设置</h2>
           <label
             >文件格式<select id="format">
               <option value="mp4">MP4 · H.264 + AAC</option>
@@ -648,7 +700,7 @@
             >
           </div>
           <div id="rateDetails">
-            <b id="bitrate"></b>
+            <b id="bitrate" data-icon="adjustments-horizontal"></b>
             <small>推荐横屏 1920 × 1080 或 3840 × 2160。</small>
             <small id="rateTips"></small>
           </div>
@@ -656,7 +708,7 @@
       </div>
       <div class="row">
         <div><strong id="videoInfo"></strong><small id="audioInfo"></small></div>
-        <button id="render" class="primary">选择位置并导出</button>
+        <button id="render" data-icon="upload" class="primary">选择位置并导出</button>
       </div>
     </dialog>
     <dialog id="progressDlg">
@@ -665,7 +717,7 @@
       <div class="row"><span id="percent"></span><button id="cancel" class="danger">取消导出</button></div>
     </dialog>
     <dialog id="result">
-      <h1>视频已导出</h1>
+      <h1 data-icon="check">视频已导出</h1>
       <p id="filename"></p>
       <div class="row">
         <button data-close>完成</button><button id="locate" class="primary">打开所在文件夹</button>
@@ -686,19 +738,45 @@
         <small id="checkDetails"></small>
         <small id="checkPath">GitHub 直连失败后先试 GitHub 官方 API，再尝试第三方公共加速线路。</small>
       </section>
+      <h2>界面与工程</h2>
+      <p>
+        右上角的太阳或月亮按钮可以切换浅色和深色界面。软件会在本机记住选择，成片不受影响。左上角“文件”可新建、打开、另存为或存为模板。时间框可直接输入秒数或分秒，例如
+        72.125 和 01:12.125 表示同一时刻。
+      </p>
+      <h2>滚轮调节</h2>
+      <p>
+        鼠标停在滑条或旁边的数值上，向上滚动增大，向下减小，按住 Shift 加快。滚动色块调整明暗，滚动收起的下拉框切换选项。移到面板空白处可滚动页面。
+        连续滚动同一个工程参数，按一次 Ctrl+Z 即可撤销。
+      </p>
+      <p>
+        在起止时间、总时长或播放时间上滚动，每格 0.1 秒。按住 Shift 每格 1 秒，Alt 每格 0.01 秒。已有区间和右键选区会实时更新。Esc 取消本次调整，Ctrl+Z 一次撤销。空白处可预览时间范围，按回车或点“添加区间”新建。
+      </p>
+      <p>
+        在时间轴左侧拖动每行下边缘，或把鼠标放在行名上按 Alt 滚轮，单独调整轨道高度。按住 Shift 拖动歌手或和声可统一调整。
+        双击分隔线恢复本行高度，双击时间轴上方的横条恢复全部高度。
+      </p>
       <h2>从一首歌开始</h2>
       <p>
         在“人物”顶部设置 0–100
-        人。增减时可保留原位置。单独拖动头像、姓名、歌词或白底，蓝框标出当前编辑对象。“自动排列”只重排人物，“恢复布局”同时重置歌词位置和白底。
+        人。增减时可保留原位置。单独拖动头像、姓名、歌词或白底，绿色边框标记人物，金色边框标记歌词。“自动排列”只重排人物，“恢复布局”同时重置歌词位置和白底。
       </p>
       <h2>画出谁在唱</h2>
       <p>
-        在歌手轨拖出亮起区间，拖两端调时间，拖中间平移。也可在播放时按两次标记键。和声小头像跟随主唱，画出紫色区间后独立亮起，清空和声轨恢复跟随。可在“画面”中调整过渡时间。点音频下的金色歌词区间改字，或导入
-        LRC。
+        在歌手轨拖出亮起区间，拖两端调时间，拖中间平移。也可在播放时按两次标记键。和声小头像跟随主唱，画出紫色区间后独立亮起，清空和声轨恢复跟随。可在“画面”中调整过渡时间。
+      </p>
+      <h2>选择和删除歌词</h2>
+      <p>
+        单击金色歌词块选中整句，按住右键拖动可选中多句。按 Delete 或点“删除所选歌词”会删除高亮的整句及其时间块，其他句子和歌手不移位。按 Esc 退出框选，Ctrl+Z 可一次撤销整批删除。
+        双击歌词块或点右侧文字框改字，在框内按 Delete 只删字。新工程的歌词默认淡入，可在“文字效果”的动效页调整，也可以导入 LRC。
+      </p>
+      <h2>拉伸歌词</h2>
+      <p>
+        暂停后选中歌词，拖预览里的金色角点能分别拉宽、拉高，按住 Shift 拖动保持比例。拖中间移动整句。没有歌词的时刻，拖角调整歌词区域。
+        拉伸对全曲生效，可以在“位置、拉伸、描边与透明度”里精调或恢复原比例。拖动中按 Esc 取消，松手后可按 Ctrl+Z 撤销。
       </p>
       <h2>歌词时间联动</h2>
       <p>
-        拖动金色歌词轨上两句之间的分界线，前后两句会一长一短。也可以在左侧输入起止时间，点“应用时间”。拖中间可等长移动整句，碰到相邻歌词时会缩短对方。按住
+        拖动金色歌词轨上两句之间的分界线，前后两句会一长一短。在左侧输入起止时间也会实时联动。拖中间可等长移动整句，碰到相邻歌词时会缩短对方。按住
         Alt 再拖边缘可单独缩短一句。Ctrl+Z 一次恢复。
       </p>
       <h2>片头片尾</h2>
@@ -735,13 +813,30 @@
         重做。打开工程或新建后清空历史。
       </p>
     </dialog>
-    <dialog id="error">
-      <h1>操作未完成</h1>
+    <dialog id="actionDlg" aria-labelledby="actionTitle" aria-describedby="actionMessage actionDetail actionHint">
+      <form method="dialog">
+        <div class="row actionHead">
+          <i id="actionIcon" aria-hidden="true"></i>
+          <h1 id="actionTitle"></h1>
+          <button id="actionClose" value="0" data-icon="x" aria-label="关闭"></button>
+        </div>
+        <p id="actionMessage"></p>
+        <div id="actionDetail" hidden></div>
+        <small id="actionHint" hidden></small>
+        <div class="actionButtons">
+          <button id="actionCancel" value="0" autofocus>取消</button>
+          <button id="actionExtra" value="2" hidden></button>
+          <button id="actionOk" value="1" class="primary"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="error" aria-labelledby="errorTitle" aria-describedby="message">
+      <h1 id="errorTitle" data-icon="help-circle">操作未完成</h1>
       <p id="message"></p>
-      <button data-close>知道了</button>
+      <button class="primary" data-close>知道了</button>
     </dialog>
     <dialog id="currentDlg" aria-labelledby="currentTitle" aria-describedby="currentText">
-      <h1 id="currentTitle">已是最新版本</h1>
+      <h1 id="currentTitle" data-icon="refresh">已是最新版本</h1>
       <div id="currentVersion"></div>
       <p id="currentText"></p>
       <small id="currentDetails"></small>
@@ -751,7 +846,7 @@
       </div>
     </dialog>
     <dialog id="updateDlg" aria-labelledby="updateTitle" aria-describedby="updateTip">
-      <h1 id="updateTitle">发现新版本</h1>
+      <h1 id="updateTitle" data-icon="download">发现新版本</h1>
       <small id="updateRoute" role="status"></small>
       <p id="updateNotes"></p>
       <small id="updateTip">选择更新后，程序将下载并校验安装包，随后自动安装和重启。</small>
@@ -770,10 +865,10 @@
       </div>
     </dialog>
     <dialog id="busy">
-      <h1>正在处理素材</h1>
+      <h1 data-icon="waveform">正在处理素材</h1>
       <p>正在读写工程或准备预览，请稍候。</p>
       <progress></progress>
     </dialog>
-    <div id="toast" hidden></div>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
   </body>
 </html>

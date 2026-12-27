@@ -157,6 +157,7 @@ const LyricEffects = (() => {
       const val = owner(key)[key];
       if (spec === 'toggle') input.checked = val;
       else input.value = val;
+      Workspace.refreshControl(input);
       if (Array.isArray(spec)) output.textContent = val + (spec[3] || '%');
     }
     byId('fxTip-animate').textContent =
@@ -171,12 +172,14 @@ const LyricEffects = (() => {
     const elapsed = ((sample.b - sample.a) * Number(timeBar.value)) / 1000;
     mock.lyric = original ? source : { ...source, ...draft };
     Stage.draw(preview, mock, Math.min(sample.a + elapsed, sample.b - 1e-7), false);
+    Workspace.refreshControl(timeBar);
     byId('fxClock').textContent = Model.fmt(elapsed, 1);
   }
   function stopPreview() {
     cancelAnimationFrame(frame);
     frame = null;
     byId('fxPlay').textContent = '播放本句';
+    byId('fxPlay').dataset.icon = 'player-play';
   }
   function playPreview() {
     stopPreview();
@@ -191,6 +194,7 @@ const LyricEffects = (() => {
       else frame = requestAnimationFrame(tick);
     };
     byId('fxPlay').textContent = '停止预览';
+    byId('fxPlay').dataset.icon = 'player-stop';
     tick();
   }
   function mode(art) {
@@ -220,7 +224,9 @@ const LyricEffects = (() => {
     };
     const source = { ...project.lyric, ...target?.style };
     const mock = { ...project, rows: [...project.rows.slice(0, -1), [sample]] };
-    session = { mock, source, apply, sample, draft: base(source), selected: null };
+    const draft = base(source);
+    if (!source.fx) draft.fx.motion = 'none'; // An old project with no effect still uses hard cuts.
+    session = { mock, source, apply, sample, draft, selected: null };
     byId('fxLine').textContent = target?.text?.trim() ? sample.text : '样字预览 · 未填写歌词';
     byId('fxLine').title = sample.text;
     scope.options[1].disabled = !cue;

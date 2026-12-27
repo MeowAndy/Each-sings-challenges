@@ -95,7 +95,7 @@ const Model = (() => {
   }
   function resetLayout(p) {
     arrange(p);
-    Object.assign(p.lyric, { x: 50, y: 50, width: 92, height: 25 });
+    Object.assign(p.lyric, { x: 50, y: 50, width: 92, height: 25, stretchX: 100, stretchY: 100 });
     Object.assign(p.band, { x: 50, y: 50, w: 100, h: 24 });
     return p;
   }
@@ -313,6 +313,7 @@ const Model = (() => {
         stroke: 0.3,
         strokeColor: '#594a37',
         align: 'center',
+        fx: lyricEffects({}),
       },
       people: names.map((name, i) => singer(i, art, demo ? name : undefined)),
       rows: Array.from({ length: 9 }, () => []),
@@ -390,7 +391,7 @@ const Model = (() => {
     tracking: 0,
     leading: 122,
     weight: 600,
-    motion: 'none',
+    motion: 'fade',
     motionMs: 400,
     highlightColor: '#ffcf55',
   });
@@ -506,6 +507,14 @@ const Model = (() => {
   }
   function parse(input) {
     const p = create();
+    // Keep projects authored before the new default visually unchanged, including
+    // those with no effects at all or an older, partial effects object.
+    delete p.lyric.fx;
+    function savedEffects(data) {
+      const fx = lyricEffects(data);
+      if (data.motion === undefined) fx.motion = 'none';
+      return fx;
+    }
     const art = Stage.defaults();
     const check = (ok) => {
       if (!ok) throw Error('工程数据无效或版本不兼容。');
@@ -521,7 +530,7 @@ const Model = (() => {
         // Earlier cards tinted sharp footage and always faded to black.
         if (cover && v === undefined && k === 'blur') v = 0;
         if (cover && v === undefined && k === 'fadeBlack') continue;
-        if (v === undefined && ['nameSide', 'width', 'height', 'fadeMs', 'volume', 'muted'].includes(k))
+        if (v === undefined && ['nameSide', 'width', 'height', 'stretchX', 'stretchY', 'fadeMs', 'volume', 'muted'].includes(k))
           continue;
         check(typeof v === typeof dest[k]);
         if (typeof v === 'number') {
@@ -533,6 +542,7 @@ const Model = (() => {
           else if (k === 'subtitleSize') check(v >= 1 && v <= 12);
           else if (k === 'volume') check(Number.isInteger(v) && v >= 0 && v <= 200);
           else if (k === 'fadeMs') check(v >= 0 && v <= 800);
+          else if (k === 'stretchX' || k === 'stretchY') check(v >= 10 && v <= 500);
           else if (['size', 'nameSize', 'w', 'h', 'width', 'height'].includes(k)) check(v > 0 && v <= 100);
           else if (['zoom', 'bgZoom'].includes(k)) check(v >= 100 && v <= 300);
           else if (['dx', 'dy', 'bgX', 'bgY', 'panX', 'panY'].includes(k)) check(v >= -100 && v <= 100);
@@ -562,7 +572,7 @@ const Model = (() => {
     check(ratios.includes(p.ratio));
     resize(p, n);
     take(input.lyric, p.lyric);
-    if (input.lyric.fx !== undefined) p.lyric.fx = lyricEffects(input.lyric.fx);
+    if (input.lyric.fx !== undefined) p.lyric.fx = savedEffects(input.lyric.fx);
     check(['left', 'center', 'right'].includes(p.lyric.align));
     take(input.band, p.band);
     function clips(list, lyrics = false) {
@@ -577,7 +587,7 @@ const Model = (() => {
         const appearance = { color: '', stroke: 0, strokeColor: '', opacity: 100 };
         take(style, appearance);
         check(appearance.stroke <= 2);
-        return { a, b, text, style: { ...appearance, fx: lyricEffects(style.fx) } };
+        return { a, b, text, style: { ...appearance, fx: savedEffects(style.fx) } };
       });
     }
     p.people.forEach((u, i) => {
@@ -702,6 +712,51 @@ const Model = (() => {
     }
     return [...points].sort((a, b) => a - b);
   }
+  // Work from the box at pointer-down. This keeps the diagonal corner still
+  // through changes of direction and avoids compounding rounding errors.
+  function resizeLyric(style, frame, canvas, corner, dx, dy, proportional) {
+    const { box, natural, region } = frame;
+    const { width: W, height: H } = canvas;
+    const sx = corner.endsWith('e') ? 1 : -1;
+    const sy = corner.startsWith('s') ? 1 : -1;
+    const fixedX = box.x + (sx > 0 ? 0 : box.w);
+    const fixedY = box.y + (sy > 0 ? 0 : box.h);
+    const baseW = region ? W : natural.w;
+    const baseH = region ? H : natural.h;
+    const min = region ? 1 : 10;
+    const max = region ? 100 : 500;
+    const minW = baseW * min / 100, minH = baseH * min / 100;
+    // Keep a handle on the canvas, including when a pre-existing region
+    // extends beyond one edge. Never flip text by crossing the fixed corner.
+    const maxW = Math.min(baseW * max / 100, Math.max(box.w, sx > 0 ? W - fixedX : fixedX));
+    const maxH = Math.min(baseH * max / 100, Math.max(box.h, sy > 0 ? H - fixedY : fixedY));
+    let w = clamp(box.w + sx * dx, minW, maxW);
+    let h = clamp(box.h + sy * dy, minH, maxH);
+    if (proportional) {
+      const scale = clamp(
+        1 + (sx * dx * box.w + sy * dy * box.h) / (box.w ** 2 + box.h ** 2),
+        Math.max(minW / box.w, minH / box.h),
+        Math.min(maxW / box.w, maxH / box.h)
+      );
+      w = box.w * scale;
+      h = box.h * scale;
+    }
+    const result = {};
+    if (Math.abs(w - box.w) > 0.0001) {
+      // A left/right aligned lyric is anchored to the edge of its wrapping
+      // area. Translate its visible center back to the stored area center.
+      const anchor = region ? 0 : style.align === 'left' ? -0.5 : style.align === 'right' ? 0.5 : 0;
+      const x = fixedX + sx * w / 2 - anchor * (W * style.width / 100 - w);
+      result.x = clamp(round(100 * x / W), 0, 100);
+      result[region ? 'width' : 'stretchX'] = clamp(round(100 * w / baseW), min, max);
+    }
+    if (Math.abs(h - box.h) > 0.0001) {
+      result.y = clamp(round(100 * (fixedY + sy * h / 2) / H), 0, 100);
+      result[region ? 'height' : 'stretchY'] = clamp(round(100 * h / baseH), min, max);
+    }
+    return result;
+  }
+
   function parseLrc(src, duration) {
     const list = [];
     const offset = Number(src.match(/\[offset:\s*([+-]?\d+)\]/i)?.[1] || 0) / 1000;
@@ -727,6 +782,7 @@ const Model = (() => {
     lyricDefaults,
     lyricEffects,
     lyricProgress,
+    resizeLyric,
     copyClip,
     create,
     copy,

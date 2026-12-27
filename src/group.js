@@ -35,8 +35,37 @@ const Group = (() => {
     if (isHarmony(i)) p.people[owner(i)].harmony.clips = clips;
     else p.rows[i] = clips;
   }
+  // Use the same interval calculation for the highlight, count and Delete.
+  // A lyric selection can still supply timing to the separate singer buttons.
+  function selectedLyrics() {
+    return range && row === count() ? Intervals.lyricRange(p.rows[row], range.a, range.b) : null;
+  }
+  let highlighted = null;
+  function markLyrics(span) {
+    const lane = $('lane' + count());
+    if (!lane) return;
+    const cues = span && Intervals.lyricRange(p.rows[count()], span.a, span.b);
+    // The track is rebuilt after edits. During a drag only update changed edges.
+    const nodes = lane.children;
+    const old = highlighted?.head === nodes[0] ? highlighted : null;
+    const first = cues?.first ?? 0;
+    const end = first + (cues?.length ?? 0);
+    function mark(a, b, on) {
+      for (let i = a; i < b; i++) nodes[i]?.classList.toggle('lyricPicked', on);
+    }
+    if (old) {
+      mark(old.first, Math.min(first, old.end), false);
+      mark(Math.max(end, old.first), old.end, false);
+    }
+    if (cues?.length) {
+      mark(first, Math.min(end, old?.first ?? end), true);
+      if (old) mark(Math.max(first, old.end), end, true);
+    }
+    highlighted = cues?.length ? { head: nodes[0], first, end } : null;
+  }
   function overlays(ids, span, preview = false) {
     $$('.timeBox').forEach((node) => node.remove());
+    markLyrics(span && ids.includes(count()) ? span : null);
     if (!span) return;
     for (const i of ids) {
       const box = el('div', 'timeBox' + (preview ? ' previewOn' : ''));
@@ -48,7 +77,8 @@ const Group = (() => {
   function render() {
     if (range && range.a >= p.duration) range = null;
     const ids = targets(),
-      c = current();
+      c = current(),
+      cues = selectedLyrics();
     $('chooseGroup').disabled = !count();
     $('groupCount').textContent = rows.size ? '已选 ' + rows.size + ' 轨' : '多人编辑';
     $('chooseGroup').classList.toggle('picking', !!rows.size);
@@ -56,11 +86,24 @@ const Group = (() => {
     $('clear').disabled = !count();
     $('clear').title = rows.size ? '清空勾选轨道的整首歌亮起时间' : '清空所有歌手和和声的亮起时间，保留歌词';
     $('rangeBar').hidden = !range && !rows.size;
-    $('groupTitle').textContent = rows.size ? '合唱 · ' + rows.size + ' 轨' : '时间选区';
+    $('rangeBar').classList.toggle('lyricRange', !!cues);
+    $('groupTitle').dataset.icon = cues ? 'subtitles' : 'users-group';
+    document.body.classList.toggle('groupMode', !$('rangeBar').hidden);
+    $('groupTitle').textContent = cues
+      ? '已选 ' + cues.length + ' 句歌词'
+      : rows.size ? '合唱 · ' + rows.size + ' 轨' : '时间选区';
     $('rangeTime').textContent = c ? label(c) : '左键拖出亮起段，右键拖出选区';
     $('targetNames').title = $('targetNames').textContent = ids.length
       ? ids.map(display).join('、')
-      : '点击“多人编辑”选择歌手';
+      : cues ? '删除整句，其他歌词不移位' : '点击“多人编辑”选择歌手';
+    $('useLyric').hidden = !!cues;
+    $('words').placeholder = cues?.length
+      ? '已选 ' + cues.length + ' 句歌词，双击单句可改字'
+      : '在金色歌词轨拖出一个区间';
+    $('dropLyrics').hidden = !cues;
+    $('dropLyrics').title = Shortcuts.label('drop') || '删除高亮的整句歌词';
+    $('dropLyrics').disabled = !cues?.length;
+    $('dimGroup').hidden = !!cues && !ids.length;
     $('dimGroup').disabled = !c || !ids.length;
     $('lightGroup').disabled = !c || !count();
     $('lightGroup').textContent = ids.length ? '同步亮起' : '选择歌手并亮起';
@@ -71,18 +114,33 @@ const Group = (() => {
       box.checked = rows.has(i);
       box.setAttribute('aria-label', '一起编辑 ' + display(i));
       h.classList.toggle('inGroup', rows.has(i));
+      if (!isHarmony(i)) $('members').children[i].classList.toggle('inGroup', rows.has(i));
       $('lane' + i).classList.toggle('inGroup', rows.has(i));
     }
+    Timing.status();
     if (range) {
-      $('kind').textContent = '时间选区';
-      $('a').value = c.a;
-      $('b').value = c.b;
-      $('measure').textContent = round(c.b - c.a) + ' s';
-      $('apply').textContent = '调整选区';
-      $('drop').textContent = '熄灭选段';
-      $('drop').disabled = !ids.length;
+      $('kind').textContent = cues ? '歌词选区' : '时间选区';
+      if (!Timing.editing()) Workspace.setSpan(c.a, c.b);
+      $('drop').textContent = cues ? '删除所选' : '熄灭选段';
+      $('drop').disabled = cues ? !cues.length : !ids.length;
+      if (cues) {
+        $('chooseName').textContent = '已选 ' + cues.length + ' 句';
+        $('slot').textContent = '共 ' + p.rows[row].length + ' 句';
+      }
     } else {
       $('drop').textContent = grouped(row) ? '一起熄灭' : '删除这段';
+    }
+    const multi = rows.size > 1 && row !== count();
+    $('drop').dataset.icon = !cues && (range || grouped(row)) ? 'bulb-off' : 'trash';
+    if (multi) {
+      $('who').hidden = false;
+      $('chosenText').hidden = true;
+      const images = ids.slice(0, 3).map((i) => $('head' + i).querySelector('img'));
+      if ($('who').getAttribute('src') !== images[0].getAttribute('src')) $('who').src = images[0].src;
+      $('extraFaces').hidden = false;
+      $('extraFaces').replaceChildren(...images.slice(1).map((img) => img.cloneNode()));
+      $('chooseName').textContent = rows.size + ' 人合唱';
+      $('slot').textContent = '已选 ' + rows.size + ' 轨';
     }
     overlays(row === count() ? [row, ...ids] : ids, range);
   }
@@ -155,7 +213,7 @@ const Group = (() => {
     rows = ids ? new Set(ids) : oldRows;
     range = c;
     render();
-    paint();
+    paint(true);
   }
   function beginRight(e, i, c, x) {
     const saved = snapshot();
@@ -185,9 +243,7 @@ const Group = (() => {
     const ids = rows.has(g.startRow) || g.startRow === count() ? [...rows] : [];
     if (!ids.length || g.startRow === count()) ids.push(g.startRow);
     overlays(g.ids || ids, g.chosen);
-    $('a').value = g.chosen.a;
-    $('b').value = g.chosen.b;
-    $('measure').textContent = round(g.chosen.b - g.chosen.a) + ' s';
+    Workspace.setSpan(g.chosen.a, g.chosen.b);
     seek(end);
   }
   function endRight(g) {
@@ -213,16 +269,16 @@ const Group = (() => {
     const c = selected();
     return c && v > c.a && v < c.b ? [row] : [];
   }
-  function clearTracks() {
+  async function clearTracks() {
     const ids = rows.size ? [...rows] : singers();
     if (!ids.some((i) => listFor(i).length)) return note('这些轨道还没有亮起区间。');
     if (
       (range || rows.size) &&
-      !confirm(
-        '清空' +
-          (rows.size ? '所选 ' + ids.length + ' 条轨道' : '所有轨道') +
-          '整首歌的亮起时间？仅需修改选区时，请用“熄灭选段”。'
-      )
+      !(await Prompts.confirm({
+        icon: 'bulb-off', danger: true, title: '清空整首歌的亮起区间？',
+        message: '将清空' + (rows.size ? '所选 ' + ids.length + ' 条轨道' : '所有歌手和和声') + '的亮起区间，歌词会保留。',
+        hint: '如果只想修改选中的时间，请取消后点“熄灭选段”。', ok: '清空亮起',
+      }))
     )
       return;
     pause();
@@ -236,9 +292,7 @@ const Group = (() => {
     g.moved = true;
     g.span = { a: round(a), b: round(b) };
     overlays(targets(), g.span, true);
-    $('a').value = g.span.a;
-    $('b').value = g.span.b;
-    $('measure').textContent = round(b - a) + ' s';
+    Workspace.setSpan(g.span.a, g.span.b);
     $('rangeTime').textContent = label(g.span);
   }
   function finish(g) {
@@ -249,15 +303,21 @@ const Group = (() => {
     sync();
     paint(true);
   }
-  function adjust(a, b) {
-    if (range) {
-      range = { a, b };
-      render();
-      return true;
+  function setRange(span) {
+    range = span;
+    render();
+  }
+  function draft(span) {
+    overlays(row === count() ? [row] : targets(), span, true);
+  }
+  function retime(project, from, span) {
+    const ids = targets();
+    for (const i of ids) {
+      const original = listFor(i, project);
+      put(i, Intervals.move(original, from.a, from.b, span.a, span.b));
     }
-    if (!grouped(row)) return false;
-    changed({ a, b }, 'on', targets(), true, selected() || null);
-    return true;
+    idx = listFor(row).indexOf(active(row, span.a));
+    drawRows(false, ids);
   }
   function drop() {
     if (!range && !grouped(row)) return false;
@@ -277,9 +337,16 @@ const Group = (() => {
       list = $('groupList'),
       group = $('groupDlg');
     $('groupFilter').value = '';
-    $('groupHint').textContent = c
-      ? '选中时段 ' + label(c) + '。可直接同步亮起，原本亮着的部分会合并。'
-      : '勾选歌手后，在任意勾选轨道上画一次，即可同时亮起。';
+    const hint = $('groupHint');
+    if (c) {
+      const time = el('b');
+      time.textContent = label(c);
+      hint.dataset.icon = 'clock';
+      hint.replaceChildren(time, '已亮起的重叠区间会自动合并');
+    } else {
+      delete hint.dataset.icon;
+      hint.textContent = '勾选歌手后，在任意勾选轨道上画一次，即可同时亮起。';
+    }
     list.replaceChildren();
     for (const i of singers()) {
       const item = el('label'),
@@ -297,6 +364,7 @@ const Group = (() => {
       title.textContent = display(i);
       detail.textContent = h ? '和声 · ' + display(owner(i)) : '主唱 ' + slot(i);
       title.append(detail);
+      item.classList.toggle('harmonyRow', h);
       item.append(box, img, title);
       list.append(item);
     }
@@ -331,6 +399,7 @@ const Group = (() => {
       if (apply) {
         changed(c, 'on', ids);
         render();
+        paint(true);
       } else if (range) {
         sync();
         drawRows();
@@ -357,6 +426,7 @@ const Group = (() => {
       (e) => {
         if (
           e.key === 'Escape' &&
+          !e.target.closest?.('input, textarea, select, option') &&
           !drag &&
           !working &&
           !focusItem &&
@@ -386,9 +456,13 @@ const Group = (() => {
     grouped,
     clearTracks,
     splitTargets,
+    selectedLyrics,
     preview,
     finish,
-    adjust,
+    put,
+    setRange,
+    draft,
+    retime,
     drop,
     changed,
     hasRange: () => !!range,

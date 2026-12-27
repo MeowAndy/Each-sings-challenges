@@ -30,6 +30,16 @@ for (const name of [
 ]) {
   api[name] = (...args) => ipcRenderer.invoke(name, ...args);
 }
+api.onQuestion = (show) => {
+  ipcRenderer.on('editorQuestion', async (_event, id, options) => {
+    let answer = 0;
+    try {
+      answer = await show(options);
+    } finally {
+      await ipcRenderer.invoke('answerQuestion', id, answer);
+    }
+  });
+};
 api.progress = (fn) => ipcRenderer.on('progress', (_e, value) => fn(value));
 api.fontProgress = (fn) => {
   const listener = (_e, value) => fn(value);

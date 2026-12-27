@@ -1,6 +1,7 @@
 'use strict';
 // Exercise actual controls. Render a short, silent MP4 and compare the lyric
 // region of decoded frames to the very same times drawn by the editor.
+const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -26,13 +27,12 @@ async function run() {
   const errors = [];
   try {
     await app.evaluate(({ dialog }, filePath) => {
-      dialog.showMessageBoxSync = () => 1;
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, project);
     page = await app.firstWindow();
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('dialog', (d) => d.accept());
+    await handleQuestions(page);
     page.setDefaultTimeout(9500);
     const click = (id) => page.click('#' + id);
     const pick = (id, v) => page.selectOption('#' + id, v);
@@ -89,7 +89,7 @@ async function run() {
     await click('fxApply');
     assert.equal(await page.evaluate(() => p.lyric.fx.fill), 'linear');
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(() => !working && !p.lyric.fx);
+    await page.waitForFunction(() => !working && p.lyric.fx.fill === 'solid' && p.lyric.fx.motion === 'fade');
     await page.keyboard.press('Control+y');
     await page.waitForFunction(() => !working && p.lyric.fx?.fill === 'linear');
     await click('lyricEffects');
@@ -102,6 +102,8 @@ async function run() {
     await click('fx-flipY');
     await page.locator('#fx-rotate').press('ArrowRight');
     await tab('animate');
+    await pick('fx-motion', 'none');
+    assert.equal(await page.innerText('#fxPlay'), '播放本句');
     for (const mode of ['fade', 'rise', 'flip', 'zoom', 'wipe', 'karaoke']) {
       await pick('fx-motion', mode);
       await page.waitForFunction(() => document.getElementById('fxPlay').textContent === '停止预览');
@@ -121,12 +123,12 @@ async function run() {
     assert.equal(await page.evaluate(() => !!selected().style), false);
     await click('undo');
     await page.waitForFunction(() => !working && selected()?.style);
-    await click('saveAs');
+    await fileAction(page, 'saveAs');
     await page.waitForFunction(() => !dirty && !working);
     assert(fs.existsSync(project));
-    await click('new');
-    await page.waitForFunction(() => !working && !p.lyric.fx);
-    await click('open');
+    await fileAction(page, 'new');
+    await page.waitForFunction(() => !working && p.lyric.fx.fill === 'solid' && p.lyric.fx.motion === 'fade');
+    await fileAction(page, 'open');
     await page.waitForFunction(() => !working && p.lyric.fx?.fill === 'linear');
     assert.deepEqual(await page.evaluate(() => p.rows.at(-1).find((c) => c.style).style), saved);
     await page.evaluate(() => {

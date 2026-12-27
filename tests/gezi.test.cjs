@@ -40,12 +40,12 @@ function harness() {
         const pick = picks.shift();
         return pick ? { filePaths: [pick] } : { canceled: true };
       },
-      async showMessageBox(parent, options) {
-        assert.equal(parent, 'main');
-        assert.equal(options.defaultId, options.cancelId);
-        log.push(['confirm', options.detail.split('\n')[0]]);
-        return { response: responses.shift() };
-      },
+    },
+    async askEditor(options) {
+      assert.equal(options.kind, 'external');
+      assert.equal(options.extra, '重新选择程序');
+      log.push(['confirm', options.detail]);
+      return responses.shift();
     },
   });
   return { log, picks, responses, invoke };

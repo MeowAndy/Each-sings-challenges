@@ -4,9 +4,22 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
-const { edit, move, retimeLyric } = require('../src/intervals.js');
+const { edit, move, retimeLyric, lyricRange } = require('../src/intervals.js');
 
 const clips = (...pairs) => pairs.map(([a, b]) => ({ a, b }));
+
+test('lyric selection includes partial cues but excludes touching endpoints or gaps', () => {
+  const list = Object.freeze(clips([0, 1], [1, 1.001], [1.001, 2], [3, 4]).map(Object.freeze));
+  assert.deepEqual(lyricRange([], 0, 1), { first: 0, length: 0 });
+  assert.deepEqual(lyricRange(list, 1, 1.001), { first: 1, length: 1 });
+  assert.deepEqual(lyricRange(list, 3, 2), { first: 3, length: 0 });
+  assert.deepEqual(lyricRange(list, 2, 0.999), { first: 0, length: 3 });
+  assert.deepEqual(lyricRange(list, 1.5, 3.1), { first: 2, length: 2 });
+  assert.deepEqual(lyricRange(list, 1.5, 1.5), { first: 2, length: 0 });
+  assert.deepEqual(lyricRange(list, 4, 5), { first: 4, length: 0 });
+  const dense = Array.from({ length: 15000 }, (_, i) => ({ a: i / 100, b: (i + 1) / 100 }));
+  assert.deepEqual(lyricRange(dense, 6.28, 52.58), { first: 628, length: 4630 });
+});
 
 test('a lyric roll keeps the two outside boundaries and preserves millisecond precision', () => {
   const list = Object.freeze(clips([10, 20], [20, 30], [30, 40]).map(Object.freeze));

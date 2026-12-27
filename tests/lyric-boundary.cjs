@@ -1,6 +1,7 @@
 'use strict';
 
 // Run against the development app or set ESC_EXE to a packaged build.
+const { seconds, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -25,10 +26,10 @@ async function run() {
   const errors = [];
   try {
     const page = await app.firstWindow();
+    await handleQuestions(page);
     page.setDefaultTimeout(10000);
     page.on('pageerror', (e) => errors.push(e.message));
     await app.evaluate(({ dialog, ipcMain }) => {
-      dialog.showMessageBoxSync = () => 1;
       for (const key of ['checkUpdates', 'downloadUpdate', 'installUpdate']) ipcMain.removeHandler(key);
       ipcMain.handle('checkUpdates', () => ({ status: 'development' }));
     });
@@ -99,8 +100,8 @@ async function run() {
       if (alt) await page.keyboard.up('Alt');
       const after = (await state()).rows.at(-1);
       assert.deepEqual(live, after, 'Resize must be visible before mouseup');
-      assert.equal(Number(await page.inputValue('#a')), after[index].a);
-      assert.equal(Number(await page.inputValue('#b')), after[index].b);
+      assert.equal(await seconds(page, 'a'), after[index].a);
+      assert.equal(await seconds(page, 'b'), after[index].b);
       const edge = after[index][side === 'start' ? 'a' : 'b'];
       if (!alt) assert.equal(after[2].b, after[3].a, 'The two lyric edges must stay joined');
       if (target > 20 && target < 40) assert(Math.abs(edge - target) < 0.02, 'Unexpected edge ' + edge);
@@ -149,11 +150,10 @@ async function run() {
     await history('z');
     await expectEdges(left);
 
-    // Adjust both edges of the fourth lyric with a single Apply.
+    // Adjust both edges of the fourth lyric live, then undo them together.
     await clips.nth(3).click();
     await page.fill('#a', '28.375');
     await page.fill('#b', '41.625');
-    await page.click('#apply');
     await expectEdges(28.375, 28.375, 41.625);
     await history('z');
     await expectEdges(left);

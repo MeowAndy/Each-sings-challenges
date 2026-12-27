@@ -12,7 +12,8 @@ const slot = (i) => (count() === 8 ? (i < 4 ? '上' : '下') + ((i % 4) + 1) : S
 const isHarmony = (i) => i > count();
 const owner = (i) => (isHarmony(i) ? i - count() - 1 : i);
 const harmonyRow = (i) => count() + 1 + i;
-const listFor = (i) => (isHarmony(i) ? p.people[owner(i)]?.harmony?.clips : p.rows[i]);
+const listFor = (i, project = p) =>
+  isHarmony(i) ? project.people[owner(i)]?.harmony?.clips : project.rows[i];
 function allRows() {
   const order = [count()];
   for (let i = 0; i < count(); i++) {
@@ -46,6 +47,7 @@ let past = [],
   activeKey = '',
   tipTimer,
   editingNode = null,
+  editingWheel = false,
   editAt = 0,
   selectedLayer = 'avatars',
   transitioning = false,
@@ -84,13 +86,22 @@ $('busy').oncancel = (e) => e.preventDefault();
 async function guard(fn) {
   if (working) return;
   working = true;
-  const timer = setTimeout(() => {
-    if (!$('busy').open) $('busy').showModal();
-  }, 220);
+  // Never cover a decision with a progress dialog. Re-arm after a file,
+  // font or replacement question if the operation is still running.
+  let timer;
+  function scheduleBusy() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!hasDialog()) $('busy').showModal();
+    }, 220);
+  }
+  $('actionDlg').addEventListener('close', scheduleBusy);
+  scheduleBusy();
   try {
     await fn();
   } finally {
     clearTimeout(timer);
+    $('actionDlg').removeEventListener('close', scheduleBusy);
     $('busy').close();
     working = false;
   }
@@ -126,8 +137,12 @@ function snapshot(project = Model.copy(p)) {
   };
 }
 function remember(s = Model.copy(p)) {
+  Timing.finish();
+  recordHistory(snapshot(s));
+}
+function recordHistory(state) {
   editingNode = null;
-  past.push(snapshot(s));
+  past.push(state);
   if (past.length > 60) past.shift();
   // Snapshots share audio bytes and retain at most three recordings in the undo stack.
   const recordings = new Set();
@@ -143,11 +158,12 @@ function remember(s = Model.copy(p)) {
   historyButtons();
 }
 function historyButtons() {
-  $('undo').disabled = !past.length;
-  $('redo').disabled = !future.length;
+  $('undo').disabled = !past.length && !Timing.changed();
+  $('redo').disabled = !future.length || Timing.changed();
 }
 async function undo(redo = false) {
   if (drag || focusItem || working) return;
+  Timing.finish();
   const src = redo ? future : past,
     dest = redo ? past : future;
   if (!src.length) return;
@@ -185,13 +201,16 @@ async function undo(redo = false) {
   });
 }
 function tab(id) {
+  if ($(id).hidden) document.querySelector('.right').scrollTop = 0;
   $$('[data-tab]').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === id);
+    b.setAttribute('aria-pressed', b.dataset.tab === id);
     $(b.dataset.tab).hidden = b.dataset.tab !== id;
   });
 }
-function choose(i, c) {
+function choose(i, c, selectionOnly = false) {
   if (!listFor(i)) return;
+  editingNode = null;
   Group.focus(i);
   if (i !== row) marker = null;
   row = i;
@@ -202,7 +221,7 @@ function choose(i, c) {
     tab('people');
   } else tab('lyrics');
   sync();
-  drawRows();
+  drawRows(selectionOnly);
   paint(true);
 }
 function selectRow(i) {
@@ -234,15 +253,18 @@ function revealRow(i) {
   }
 }
 function trackInput(node, fn) {
-  const end = () => {
-    if (editingNode === node) editingNode = null;
+  const end = (event) => {
+    if (editingNode === node && event.detail !== 'wheel') editingNode = null;
   };
   const text = node.matches('textarea,input[type=text],input:not([type])');
-  node.addEventListener('input', () => {
+  node.addEventListener('input', (event) => {
     const now = performance.now();
-    if (editingNode !== node || (text && now - editAt > 700)) {
+    const wheel = event.detail === 'wheel';
+    const timeout = wheel ? 500 : text ? 700 : Infinity;
+    if (editingNode !== node || editingWheel !== wheel || now - editAt > timeout) {
       remember();
       editingNode = node;
+      editingWheel = wheel;
     }
     editAt = now;
     fn(node.value);
@@ -281,12 +303,14 @@ function controls(id, getter, items) {
       input.type = type;
       if (type === 'range') {
         Object.assign(input, { min, max, step });
+        output.htmlFor.add(input.id);
         wrap.append(output);
       }
     }
     if (type !== 'range') wrap.classList.add('simple');
     $(id).append(wrap);
     const update = (v) => {
+      Workspace.refreshControl(input);
       output.textContent =
         (typeof v === 'number' ? Number(v.toFixed(2)) : v) + (key === 'fadeMs' ? ' ms' : '%');
     };
@@ -386,7 +410,11 @@ action('applyCount', async () => {
   const n = +$('count').value;
   if (
     n < count() &&
-    !confirm('将移除最后 ' + (count() - n) + ' 位歌手的头像、姓名、和声及亮起时段，确认继续？')
+    !(await Prompts.confirm({
+      icon: 'users-group', danger: true, title: '将歌手人数改为 ' + n + ' 人？',
+      message: '将移除末尾 ' + (count() - n) + ' 位歌手的头像、姓名、和声及亮起区间。',
+      hint: '歌词不受影响，可以撤销本次调整。', ok: '确认移除',
+    }))
   )
     return;
   $('rosterDlg').close();
@@ -394,13 +422,21 @@ action('applyCount', async () => {
 });
 action('addMember', () => roster((q) => Model.resize(q, count() + 1, $('autoLayout').checked), count()));
 action('removeMember', async () => {
-  if (!count() || !confirm('移除“' + display(person) + '”的头像、姓名和全部相关时间段？可撤销。')) return;
+  if (!count() || !(await Prompts.confirm({
+    icon: 'trash', danger: true, title: '删除这位歌手？', detail: display(person),
+    message: '将同时删除这位歌手的头像、姓名、和声及亮起区间。',
+    hint: '其他歌手和歌词会保留，可以撤销本次删除。', ok: '删除歌手',
+  }))) return;
   await roster((q) => Model.remove(q, person, false), person);
 });
 action('arrange', () => roster((q) => Model.arrange(q), person));
 action('addHarmony', () => roster((q) => Model.addHarmony(q, person), person, true));
-action('removeHarmony', () => {
-  if (confirm('移除此人的和声头像与和声时间段？可撤销。'))
+action('removeHarmony', async () => {
+  if (await Prompts.confirm({
+    icon: 'microphone-2', danger: true, title: '移除和声？',
+    message: '将删除这位歌手的和声头像和和声区间，主唱保持不变。', detail: display(person),
+    hint: '可以撤销本次移除。', ok: '移除和声',
+  }))
     return roster((q) => (q.people[person].harmony = null), person);
 });
 action('selectHarmony', () => selectRow(harmonyRow(person)));
@@ -484,9 +520,19 @@ controls('extraText', lyricTarget, [
   ['opacity', '不透明度', 0, 100],
   ['x', '水平位置', 0, 100, 0.1],
   ['y', '垂直位置', 0, 100, 0.1],
+  ['stretchX', '横向拉伸', 10, 500, 1],
+  ['stretchY', '纵向拉伸', 10, 500, 1],
   ['stroke', '描边宽度', 0, 2, 0.05],
   ['strokeColor', '描边颜色', 'color'],
 ]);
+action('resetStretch', () => {
+  if (p.lyric.stretchX === 100 && p.lyric.stretchY === 100) return;
+  remember();
+  p.lyric.stretchX = p.lyric.stretchY = 100;
+  selectedLayer = 'lyric';
+  for (const update of bindings) update();
+  paint(true);
+});
 controls('bandStyles', () => p.band, [
   ['opacity', '不透明度', 0, 100],
   ['w', '白底宽度', 1, 100],
@@ -570,6 +616,9 @@ function buildTracks() {
   if (key === shapeKey) return;
   shapeKey = key;
   $('members').replaceChildren();
+  document.body.classList.toggle('largeRoster', count() > 16);
+  // Show all eight singers and the first harmony when space permits.
+  document.body.classList.toggle('extraLane', order.length === 10 && count() === 8);
   $$('#heads button:not(#coverTrackHead), #tracks .lane').forEach((e) => e.remove());
   for (const i of order) {
     const head = el('button');
@@ -577,15 +626,18 @@ function buildTracks() {
     if (i === count()) {
       head.className = 'words';
       head.textContent = '歌词';
+      head.dataset.icon = 'subtitles';
     } else {
       if (!isHarmony(i)) {
         const member = el('button');
-        member.append(el('img'));
+        const face = el('img');
+        face.alt = '';
+        member.append(face);
         member.onclick = () => selectRow(i);
         $('members').append(member);
       } else head.className = 'harmonyHead';
-      head.innerHTML = '<span class="slot"></span><img alt=""><b></b><span class="lamp"></span>';
-      head.firstChild.textContent = isHarmony(i) ? '和' : slot(i);
+      head.innerHTML = '<img alt=""><b></b><span class="slot"></span><span class="lamp"></span>';
+      head.querySelector('.slot').textContent = isHarmony(i) ? '和声' : slot(i);
       Group.decorate(head, i);
     }
     head.onclick = (e) => Group.headClick(e, i);
@@ -595,6 +647,7 @@ function buildTracks() {
     lane.dataset.row = i;
     $('tracks').append(lane);
   }
+  TrackHeights.rebuild(order);
 }
 const scroller = $('scroll');
 // Leave the same room for the horizontal scrollbar on both sides of the timeline.
@@ -609,7 +662,7 @@ $('heads').addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
-    scroller.scrollTop += e.deltaY;
+    if (!TrackHeights.busy() && !TrackHeights.wheel(e)) scroller.scrollTop += e.deltaY;
   },
   { passive: false }
 );
@@ -625,18 +678,24 @@ function sync() {
   $('personPanel').hidden = !count();
   $('noPeople').hidden = !!count();
   $('kind').textContent = isText ? '歌词区间' : isHarmony(row) ? '和声区间' : '亮起区间';
-  $('measure').textContent = c ? round(c.b - c.a) + ' s' : '新建';
+  $('chosenText').hidden = !isText;
+  $('extraFaces').hidden = true;
   $('who').hidden = isText;
-  if (!isText) $('who').src = isHarmony(row) ? who().harmony.art : who().art;
-  $('chooseName').textContent = isText ? '歌词' : display(row);
-  $('slot').textContent = isText ? '单句' : slot(person) + (isHarmony(row) ? ' · 和声' : ' · 头像');
+  if (!isText) {
+    const art = isHarmony(row) ? who().harmony.art : who().art;
+    if ($('who').getAttribute('src') !== art) $('who').src = art;
+  }
+  $('chooseName').textContent = isText ? (c ? '第 ' + (idx + 1) + ' 句' : '歌词') : display(row);
+  $('slot').textContent = isText
+    ? '共 ' + p.rows[count()].length + ' 句'
+    : slot(person) + (isHarmony(row) ? ' · 和声' : ' · 头像');
+  $('phraseNumber').textContent = isText && c ? idx + 1 + ' / ' + p.rows[count()].length : '';
   $('lyricTimingTip').hidden = !isText;
   $('singerTimingTip').hidden = isText;
 
   const start = Math.min(t, Math.max(0, p.duration - 0.1));
-  $('a').value = c?.a ?? round(start);
-  $('b').value = c?.b ?? round(Math.min(p.duration, start + 5));
-  $('apply').textContent = c ? '应用时间' : '添加区间';
+  Workspace.setSpan(c?.a ?? round(start), c?.b ?? round(Math.min(p.duration, start + 5)));
+  if (!c) $('measure').textContent = '新建';
   $('drop').disabled = !c;
   $('lyricScope').hidden = !(isText && c?.style);
   $('words').disabled = !(c && row === count());
@@ -663,7 +722,9 @@ function sync() {
       member.firstChild.src = u.art;
     }
     member.classList.toggle('active', person === i);
-    member.title = slot(i) + ' ' + display(i);
+    member.title = head.title = slot(i) + ' ' + display(i);
+    member.setAttribute('aria-label', member.title);
+    member.setAttribute('aria-pressed', person === i);
     head.querySelector('b').textContent = display(i);
     if (u.harmony) {
       const h = $('head' + harmonyRow(i));
@@ -675,10 +736,14 @@ function sync() {
   }
   $('project').value = p.title;
   $('ratio').value = p.ratio;
-  $('duration').value = p.duration;
+  $('duration').value = Workspace.timeCode(p.duration);
+  const bg = p.background || Stage.defaults().background;
+  if ($('bgThumb').getAttribute('src') !== bg) $('bgThumb').src = bg;
+  $('bgCaption').textContent = bg === Stage.defaults().background ? '山湖插画' : '自定义背景';
   $('song').textContent = p.audioName || '无声画面';
   $('song').title = p.audioName;
-  $('songTime').textContent = media ? fmt(media.duration, 1) + '   /   本地音频' : '支持 MP3、WAV 等';
+  const format = p.audioName?.match(/\.([A-Za-z0-9]{2,6})$/)?.[1].toUpperCase() || '音频';
+  $('songTime').textContent = media ? format + ' · ' + fmt(media.duration, 0) : '支持 MP3、WAV 等';
   $('lengthTip').textContent = media
     ? '音频长 ' + fmt(media.duration, 2) + '。缩短只限制播放范围，延长部分静音。'
     : '导入歌曲后自动匹配时长，也可手动修改。';
@@ -710,7 +775,9 @@ for (const [id, layer] of [
 }
 trackInput($('name'), (v) => {
   who().name = v;
-  $('members').children[person].title = slot(person) + ' ' + display(person);
+  const member = $('members').children[person];
+  member.title = $('head' + person).title = slot(person) + ' ' + display(person);
+  member.setAttribute('aria-label', member.title);
   $('head' + person).querySelector('b').textContent = display(person);
   if (row === person) $('chooseName').textContent = display(person);
   drawRows();
@@ -750,9 +817,7 @@ function fitStage() {
   if (ready) paint(true);
 }
 function paint(force = false) {
-  $('time').textContent = fmt(t, 2);
-  $('end').textContent = '/ ' + fmt(p.duration, 1);
-  $('cursor').style.left = (t / p.duration) * 100 + '%';
+  TimelineUI.position(t, p.duration);
   $('split').disabled = !Group.splitTargets(round(t)).length;
   const order = allRows(),
     indices = order.map((i) => listFor(i).findIndex((c) => t >= c.a && t < c.b));
@@ -770,25 +835,15 @@ function paint(force = false) {
   order.forEach((i, k) => {
     if (i !== count()) {
       const lit = indices[k] >= 0 || (isHarmony(i) && !listFor(i).length && !!active(owner(i)));
-      $('head' + i).lastChild.classList.toggle('on', lit);
-      if (lit) current.push(display(i));
+      $('head' + i).querySelector('.lamp').classList.toggle('on', lit);
+      if (lit) current.push(i);
     }
     const lane = $('lane' + i);
     lane.querySelector('.lit')?.classList.remove('lit');
     lane.querySelector('[data-idx="' + indices[k] + '"]')?.classList.add('lit');
   });
-  $('now').textContent = cover
-    ? cover.side === 'intro'
-      ? '片头'
-      : cover.black === 1
-        ? '黑场'
-        : '片尾'
-    : current.length
-      ? '亮起　' + current.join('、')
-      : '全部蒙灰';
-  $('now').classList.toggle('none', !current.length && !cover);
+  TimelineUI.now(current, cover);
   if (cover) $('highlight').hidden = true;
-  $('now').title = $('now').textContent;
   if (ready) {
     Stage.draw($('stage'), p, t);
     showSelection();
@@ -816,6 +871,7 @@ function syncVolume() {
   const silent = p.muted || !p.volume;
   media?.setVolume(p.volume, p.muted);
   $('volume').value = p.volume;
+  Workspace.refreshControl($('volume'));
   $('volume').setAttribute('aria-valuetext', p.volume + '%' + (silent ? '，静音' : ''));
   $('mute').setAttribute('aria-pressed', String(silent));
   $('mute').title = silent ? '取消静音' : '静音（预听和导出）';
@@ -885,37 +941,50 @@ function positionClip(node, c) {
   node.style.left = (c.a / p.duration) * 100 + '%';
   node.style.width = ((Math.min(c.b, p.duration) - c.a) / p.duration) * 100 + '%';
 }
-function drawRows() {
+function refreshClip(node, i, j) {
+  const list = listFor(i), c = list[j];
+  positionClip(node, c);
+  node.title = (i === count() ? c.text : display(i)) + '  ' + fmt(c.a, 3) + ' – ' + fmt(c.b, 3);
+  if (i === count()) {
+    node.title += '\n单击选中，双击改字，按住右键拖动可多选';
+    const title = '拖动分界线同时调整前后两句，按住 Alt 可单独调整';
+    node.firstChild.title = list[j - 1]?.b === c.a ? title : '';
+    node.lastChild.title = list[j + 1]?.a === c.b ? title : '';
+  }
+}
+function drawRows(selectionOnly = false, ids = allRows()) {
   activeKey = '';
-  allRows().forEach((i) => {
+  ids.forEach((i) => {
     const list = listFor(i);
     const lane = $('lane' + i);
-    lane.replaceChildren();
     lane.classList.toggle('active', i === row);
     $('head' + i).classList.toggle('active', i === row);
+    // Preserve the pointer target on selection so Chromium can dispatch a
+    // native double click, even when the pointer is captured by the timeline.
+    if (selectionOnly) {
+      lane.querySelector('.chosen')?.classList.remove('chosen');
+      if (i === row && idx >= 0) lane.querySelector('[data-idx="' + idx + '"]')?.classList.add('chosen');
+      return;
+    }
+    lane.replaceChildren();
     list.forEach((c, j) => {
       if (c.a >= p.duration) return;
       const node = el('div', 'clip' + (i === row && j === idx ? ' chosen' : ''));
       node.dataset.idx = j;
-      positionClip(node, c);
       const text = i === count() ? c.text : display(i);
-      node.title = text + '  ' + fmt(c.a, 3) + ' – ' + fmt(c.b, 3);
       const label = el('span');
       label.textContent = (c.style ? '✦ ' : '') + text;
       const left = el('i', 'start'),
         right = el('i', 'end');
-      if (i === count()) {
-        const title = '拖动分界线同时调整前后两句，按住 Alt 可单独调整';
-        if (list[j - 1]?.b === c.a) left.title = title;
-        if (list[j + 1]?.a === c.b) right.title = title;
-      }
       node.append(left, label, right);
+      refreshClip(node, i, j);
       lane.append(node);
     });
   });
   Group.render();
 }
 function ruler() {
+  if (!ready) return;
   CoverEditor.ruler(p);
   const w = $('tracks').clientWidth,
     n = Math.max(2, Math.floor(w / 80)),
@@ -936,21 +1005,7 @@ function ruler() {
   for (let i = 1; i * step < d && (1 - (i * step) / d) * w > 65; i++) tick(i * step);
   tick(d);
   $('tracks').style.setProperty('--step', (step / d) * 100 + '%');
-  const canvas = $('wave'),
-    ctx = canvas.getContext('2d');
-  canvas.width = Math.min(w, 15000);
-  canvas.height = 48;
-  ctx.fillStyle = '#709b90';
-  const end = media ? (canvas.width * media.duration) / d : canvas.width;
-  if (!media) {
-    ctx.fillStyle = '#384645';
-    ctx.fillRect(0, 23, canvas.width, 2);
-    return;
-  }
-  for (let x = 0; x < Math.min(end, canvas.width); x += 3) {
-    const h = Math.max(1, 44 * media.peaks[Math.floor((x / end) * media.peaks.length)]);
-    ctx.fillRect(x, 24 - h / 2, 2, h);
-  }
+  TimelineUI.ruler(media, d, t, (step / d) * w);
 }
 function refreshAll() {
   sync();
@@ -970,41 +1025,16 @@ function sortRow() {
   listFor(row).sort((a, b) => a.a - b.a);
 }
 function deleteClip() {
-  if (Group.drop()) return;
-  if (!selected()) return;
+  const cues = Group.selectedLyrics();
+  if (!cues && Group.drop()) return;
+  if (cues ? !cues.length : !selected()) return;
   pause();
   remember();
-  listFor(row).splice(idx, 1);
+  listFor(row).splice(cues?.first ?? idx, cues?.length ?? 1);
   choose(row, null);
+  if (cues) note('已删除 ' + cues.length + ' 句歌词，可撤销。');
 }
-action('apply', () => {
-  const a = round(+$('a').value),
-    b = round(+$('b').value);
-  if (!$('a').value || !$('b').value || a < 0 || b > p.duration || b <= a)
-    return note('请输入有效起止时间，结束不能超过 ' + p.duration + ' 秒。');
-  if (Group.adjust(a, b)) return;
-  if (row === count() && selected()) {
-    const times = Intervals.retimeLyric(listFor(row), idx, a, b, p.duration);
-    if (!times) return note('请给相邻歌词保留时间，不能跨过整句。');
-    if (selected().a === a && selected().b === b) return;
-    pause();
-    remember();
-    applyLyricTimes(times);
-    return chooseAt(row, selected());
-  }
-  if (listFor(row).some((v, j) => idx !== j && a < v.b && b > v.a))
-    return note('同一条轨道的时间不能重叠，请先移动相邻区间。');
-  pause();
-  remember();
-  let c = selected();
-  if (!c) {
-    c = row === count() ? { text: '新歌词' } : {};
-    listFor(row).push(c);
-  }
-  Object.assign(c, { a, b });
-  sortRow();
-  chooseAt(row, c);
-});
+action('addInterval', Timing.add);
 // Keep the original cue objects, including their text and individual effects.
 function applyLyricTimes({ a, b, prevEnd, nextStart }) {
   const list = listFor(row);
@@ -1040,9 +1070,7 @@ function previewLyricTimes(g, x) {
     positionClip(node, list[j]);
     node.classList.toggle('linkedLyric', linked && j === neighbor);
   }
-  $('a').value = times.a;
-  $('b').value = times.b;
-  $('measure').textContent = round(times.b - times.a) + ' s';
+  Workspace.setSpan(times.a, times.b);
   $('slot').textContent = linked ? '两句联动' : '单句';
   $('rangeTime').textContent = fmt(times.a, 2) + ' – ' + fmt(times.b, 2);
   if (!g.hint) {
@@ -1078,6 +1106,7 @@ action('split', () => {
   chooseAt(target, active(target, v));
 });
 action('drop', deleteClip);
+action('dropLyrics', deleteClip);
 action('undo', () => undo());
 action('redo', () => undo(true));
 action('clear', Group.clearTracks);
@@ -1085,9 +1114,18 @@ function markStatus() {
   const button = $('mark');
   button.hidden = row === count();
   button.classList.toggle('recording', marker !== null);
-  const label = Shortcuts.label('mark');
-  button.textContent =
-    marker === null ? '开始亮起' + (label ? '  (' + label + ')' : '') : '结束亮起 · ' + fmt(marker, 2);
+  function caption(target, text) {
+    const key = Shortcuts.label(target.id).split(' / ')[0];
+    target.textContent = text;
+    if (key && key.length <= 3) {
+      const tip = el('kbd');
+      tip.textContent = key;
+      target.append(tip);
+    }
+  }
+  if (marker === null) caption(button, '开始亮起');
+  else button.textContent = '结束亮起 · ' + fmt(marker, 2);
+  caption($('split'), row === count() ? '在播放头处分割' : '分割');
 }
 function mark() {
   if (row === count()) return note('请先选择一条歌手或和声轨。');
@@ -1118,7 +1156,10 @@ function mark() {
   revealRow(row);
 }
 action('mark', mark);
-window.addEventListener('shortcutschange', markStatus);
+window.addEventListener('shortcutschange', () => {
+  markStatus();
+  $('dropLyrics').title = Shortcuts.label('drop') || '删除高亮的整句歌词';
+});
 action('play', play);
 action('home', () => {
   pause();
@@ -1134,7 +1175,7 @@ function xTime(e) {
 }
 const snap = (v) => clamp(round(Math.round(v * 100) / 100), 0, p.duration);
 tracks.onpointerdown = (e) => {
-  if (![0, 2].includes(e.button) || drag || working) return;
+  if (![0, 2].includes(e.button) || drag || working || TrackHeights.busy()) return;
   e.preventDefault();
   document.activeElement?.blur();
   pause();
@@ -1165,7 +1206,7 @@ tracks.onpointerdown = (e) => {
   const lo = Math.max(0, ...others.filter((v) => v.b <= a).map((v) => v.b));
   const hi = Math.min(p.duration, ...others.filter((v) => v.a >= b).map((v) => v.a));
   if (!c) seek(a);
-  choose(i, c);
+  choose(i, c, true);
   const linkLyrics = i === count() && !!c && !e.altKey;
   drag = {
     id: e.pointerId,
@@ -1274,10 +1315,16 @@ tracks.onpointerup = (e) => {
     remember(g.old);
     seek(g.c.a);
   } else if (g.c) seek(clamp(snap(xTime(e)), g.c.a, g.c.b - 0.001));
-  if (row === count() && g.c) {
-    $('words').focus();
-    $('words').select();
-  }
+};
+// A click selects a whole cue. Only explicit text editing gives Delete to the
+// textarea. Captured clicks are delivered to #tracks, so hit-test the cue.
+tracks.ondblclick = (e) => {
+  if (e.button !== 0 || row !== count() || !selected() || working || drag) return;
+  const clip = document.elementFromPoint(e.clientX, e.clientY)?.closest('.lyr .clip.chosen');
+  if (!clip || Number(clip.dataset.idx) !== idx) return;
+  e.preventDefault();
+  $('words').focus();
+  $('words').select();
 };
 tracks.onpointercancel = () => {
   if (drag?.type === 'range') {
@@ -1297,24 +1344,26 @@ tracks.onlostpointercapture = () => {
   if (drag) tracks.onpointercancel();
 };
 $('zoom').oninput = () => {
+  Workspace.refreshControl($('zoom'));
   tracks.style.width = +$('zoom').value * 100 + '%';
   ruler();
   $('scroll').scrollLeft = (t / p.duration) * tracks.clientWidth - $('scroll').clientWidth / 2;
 };
+function adjustZoom(delta) {
+  const z = $('zoom');
+  z.value = +z.value + delta;
+  z.oninput();
+}
+action('lessZoom', () => adjustZoom(-0.5));
+action('moreZoom', () => adjustZoom(0.5));
 action('fit', () => {
   $('zoom').value = 1;
   $('zoom').oninput();
 });
-$('resize').onpointerdown = (e) => {
-  const h = $('lane' + count()).getBoundingClientRect().height,
-    yy = e.clientY;
-  $('resize').setPointerCapture(e.pointerId);
-  $('resize').onpointermove = (ev) => {
-    const max = (innerHeight - 400) / 9;
-    document.body.style.setProperty('--lane', clamp(h + (yy - ev.clientY) / 9, 18, Math.min(70, max)) + 'px');
-  };
-  $('resize').onlostpointercapture = () => ($('resize').onpointermove = null);
-};
+// The waveform also changes when just the audio row is resized.
+new ResizeObserver(() => {
+  if (ready) TimelineUI.waveform(media, p.duration);
+}).observe($('wave'));
 function pos(e) {
   const c = $('stage'),
     r = c.getBoundingClientRect();
@@ -1337,22 +1386,46 @@ function hit(e) {
 function showSelection() {
   const layer = selectedLayer;
   let box = null;
+  const rings = $('groupRings');
+  rings.replaceChildren();
+  $('selection').style.clipPath = '';
   if (!playing && ready && layer && !Model.coverAt(p, t)) {
-    const b = Stage.layout($('stage'), p, t)[layer];
+    const layout = Stage.layout($('stage'), p, t);
+    const b = layout[layer];
     box = Array.isArray(b) ? b[person] : b;
-    if (layer === 'lyric' && !active(count())) {
-      const l = p.lyric,
-        canvas = $('stage');
-      box = {
-        x: ((l.x - l.width / 2) * canvas.width) / 100,
-        y: ((l.y - l.height / 2) * canvas.height) / 100,
-        w: (l.width * canvas.width) / 100,
-        h: (l.height * canvas.height) / 100,
-      };
+    const ids = Group.ids();
+    if (layer === 'avatars') cutHarmony($('selection'), layout, person);
+    if (ids.length > 1 && (layer === 'avatars' || layer === 'harmonies' || Group.hasRange())) {
+      if (!ids.includes(row) || row === count()) box = null;
+      for (const i of ids) {
+        const type = isHarmony(i) ? 'harmonies' : 'avatars';
+        if (type === layer && owner(i) === person && box) continue;
+        const rect = layout[type][owner(i)];
+        if (!rect) continue;
+        const ring = el('div', 'otherPick');
+        ring.dataset.layer = type;
+        outline({ type, box: rect }, ring);
+        if (type === 'avatars') cutHarmony(ring, layout, owner(i));
+        rings.append(ring);
+      }
+    }
+    if (layer === 'lyric' && !active(count())?.text && !(Group.hasRange() && ids.length > 1)) {
+      box = Stage.lyricFrame($('stage'), p, t).box;
     }
   }
   $('selection').dataset.layer = layer || '';
   outline(box ? { type: layer, box } : null, $('selection'));
+}
+// Leave the actual harmony portrait visible where it overlaps a singer's ring.
+function cutHarmony(ring, layout, i) {
+  const harmony = layout.harmonies[i];
+  const main = layout.avatars[i];
+  if (!main || !harmony) return;
+  const k = $('stage').clientWidth / $('stage').width;
+  const r = (harmony.w * k) / 2 + 2;
+  const x = (harmony.x - main.x) * k + (harmony.w * k) / 2;
+  const y = (harmony.y - main.y) * k + (harmony.h * k) / 2;
+  ring.style.clipPath = `path(evenodd, "M-12 -12 H${main.w * k + 12} V${main.h * k + 12} H-12 Z M${x - r} ${y} a${r} ${r} 0 1 0 ${r * 2} 0 a${r} ${r} 0 1 0 ${-r * 2} 0 Z")`;
 }
 function outline(item, hi = $('highlight')) {
   const c = $('stage');
@@ -1372,6 +1445,56 @@ function outline(item, hi = $('highlight')) {
   });
 }
 const stage = $('stage');
+const selection = $('selection');
+for (const handle of $$('#selection [data-corner]')) {
+  handle.title = '拖动拉伸全曲歌词，按住 Shift 保持比例。无歌词时调整区域。';
+  handle.onpointerdown = (e) => {
+    if (e.button !== 0 || selectedLayer !== 'lyric' || working || drag || focusItem || playing) return;
+    e.preventDefault();
+    document.activeElement?.blur();
+    editingNode = null;
+    focusItem = {
+      id: e.pointerId,
+      before: Model.copy(p),
+      start: pos(e),
+      handle,
+      frame: Stage.lyricFrame(stage, p, t),
+    };
+    handle.classList.add('dragging');
+    stage.style.cursor = getComputedStyle(handle).cursor;
+    stage.setPointerCapture(e.pointerId);
+    outline(null);
+  };
+}
+function stretchLyrics(g, e, x, y) {
+  const dx = x - g.start[0], dy = y - g.start[1];
+  if (!g.moved && Math.hypot(dx, dy) * stage.clientWidth / stage.width < 1) return;
+  const original = g.before.lyric;
+  const next = Model.resizeLyric(original, g.frame, stage, g.handle.dataset.corner, dx, dy, e.shiftKey);
+  g.moved = Object.keys(next).some((key) => next[key] !== original[key]);
+  Object.assign(p.lyric, original, next);
+  const { width, height, stretchX, stretchY } = p.lyric;
+  const labels = g.frame.region ? [width, height] : [stretchX, stretchY];
+  selection.dataset.size = labels.map((n) => Number(n.toFixed(1)) + '%').join(' × ');
+  for (const update of bindings) update();
+  paint(true);
+}
+function cancelStretch() {
+  const g = focusItem;
+  if (!g?.handle) return;
+  Object.assign(p.lyric, g.before.lyric);
+  g.moved = false;
+  for (const update of bindings) update();
+  paint(true);
+  if (stage.hasPointerCapture(g.id)) stage.releasePointerCapture(g.id);
+}
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !focusItem?.handle) return;
+  event.preventDefault();
+  event.stopPropagation();
+  cancelStretch();
+}, true);
+stage.onpointercancel = cancelStretch;
 stage.onpointerdown = (e) => {
   if (e.button !== 0 || working) return;
   pause();
@@ -1417,8 +1540,10 @@ stage.onpointermove = (e) => {
     outline(item);
     return;
   }
-  const [x, y] = pos(e),
-    delta = [((x - g.start[0]) / stage.width) * 100, ((y - g.start[1]) / stage.height) * 100];
+  if (e.pointerId !== g.id) return;
+  const [x, y] = pos(e);
+  if (g.handle) return stretchLyrics(g, e, x, y);
+  const delta = [((x - g.start[0]) / stage.width) * 100, ((y - g.start[1]) / stage.height) * 100];
   if (!g.moved && Math.abs(delta[0]) + Math.abs(delta[1]) < 0.4) return;
   g.moved = true;
   for (let i = 0; i < 2; i++) {
@@ -1433,8 +1558,14 @@ stage.onpointerleave = () => outline(null);
 stage.onpointerup = (e) => {
   if (focusItem?.id === e.pointerId) stage.onpointermove(e);
 };
-stage.onlostpointercapture = () => {
-  if (focusItem?.moved) remember(focusItem.before);
+stage.onlostpointercapture = (e) => {
+  if (focusItem?.id !== e.pointerId) return;
+  if (focusItem.handle) {
+    focusItem.handle.classList.remove('dragging');
+    delete selection.dataset.size;
+    stage.style.cursor = 'default';
+  }
+  if (focusItem.moved) remember(focusItem.before);
   focusItem = null;
   outline(null);
 };
@@ -1463,9 +1594,9 @@ for (const bar of $$('#coverTrack button'))
     if (!e.detail) openCovers(bar.dataset.cover);
   };
 action('enlarge', () => {
-  $('enlarge').textContent = document.querySelector('main').classList.toggle('large')
-    ? '退出放大'
-    : '放大预览';
+  const large = document.querySelector('main').classList.toggle('large');
+  $('enlarge').textContent = large ? '退出放大' : '放大预览';
+  $('enlarge').dataset.icon = large ? 'arrows-minimize' : 'arrows-maximize';
   fitStage();
 });
 action('resetLayout', () => {
@@ -1474,11 +1605,10 @@ action('resetLayout', () => {
   sync();
   paint(true);
 });
-$('ratio').onchange = () => {
-  remember();
-  p.ratio = $('ratio').value;
+trackInput($('ratio'), (ratio) => {
+  p.ratio = ratio;
   fitStage();
-};
+});
 function setDuration(value) {
   const x = round(value);
   if (!Number.isFinite(x) || x < 0.1 || x > 86400) {
@@ -1494,7 +1624,7 @@ function setDuration(value) {
   if (selected()?.a >= x) idx = -1;
   refreshAll();
 }
-$('duration').onchange = () => setDuration(+$('duration').value);
+$('duration').addEventListener('blur', () => setDuration(Workspace.parseTime($('duration').value)));
 action('follow', () => setDuration(media.duration));
 async function imageSource(file, isBg) {
   if (file.size > 45 * 1024 * 1024) throw Error('单张图片请控制在 45 MB 内。');
@@ -1591,9 +1721,14 @@ $('lrc').onchange = async (e) => {
     const lines = Model.parseLrc(raw, p.duration);
     if (lines.length > 15000 || !lines.length)
       throw Error('请使用带时间标签的 LRC 歌词，确认时间在项目时长范围内。');
-    if (p.rows[count()].length && !confirm('替换现有歌词？头像时间不受影响。')) return;
+    if (p.rows[count()].length && !(await Prompts.confirm({
+      icon: 'subtitles', title: '替换现有歌词？', detail: f.name,
+      message: '用导入的 ' + lines.length + ' 句歌词替换当前的 ' + p.rows[count()].length + ' 句和对应时间。',
+      hint: '歌手和和声的亮起区间不变，可以撤销本次替换。', ok: '替换歌词',
+    }))) return;
     pause();
     remember();
+    p.lyric.fx ??= Model.lyricEffects({});
     p.rows[count()] = lines;
     chooseAt(count(), lines[0]);
     note('已导入 ' + lines.length + ' 句歌词');
@@ -1629,9 +1764,13 @@ async function replaceProject(q, data, sound, changed = false, preserveHistory =
   modified(changed);
   refreshAll();
 }
-const discard = () => !dirty || confirm('当前修改尚未保存。确定放弃并继续吗？');
+const discard = (action) => !dirty || Prompts.confirm({
+  icon: 'device-floppy', danger: true, title: '放弃未保存的修改？',
+  message: action + '后，当前工程中未保存的修改将会丢失。', detail: p.title || '未命名工程',
+  hint: '要保留这些修改，请先取消并保存工程。', ok: '放弃并继续',
+});
 action('new', async () => {
-  if (!discard()) return;
+  if (!(await discard('新建工程'))) return;
   const q = Model.create();
   await Stage.prepare(q);
   await desktop.forget();
@@ -1644,9 +1783,11 @@ action('load', async () => {
   if (!file) return;
   if (
     (allRows().some((i) => listFor(i).length) || media) &&
-    !confirm(
-      '导入新歌曲会清空亮起区间和歌词，保留画面、头像与姓名。可撤销，已保存的原工程不会被覆盖。继续吗？'
-    )
+    !(await Prompts.confirm({
+      kind: 'audio', icon: 'music-plus', title: '导入新歌曲？', detail: file.name,
+      message: '将保留画面、头像和姓名，清空歌词和亮起区间。\n视频总时长会自动匹配新歌曲。',
+      hint: '导入后可以撤销，已保存的原工程不会被覆盖。', ok: '导入歌曲',
+    }))
   )
     return;
   const next = await Soundtrack.load(file.bytes, file.name);
@@ -1658,6 +1799,7 @@ action('load', async () => {
   q.title = file.name.replace(/\.[^.]+$/, '').slice(0, 70);
   q.duration = round(next.duration);
   q.audioName = file.name;
+  q.lyric.fx ??= Model.lyricEffects({});
   clearTiming(q);
   await desktop.forget();
   remember();
@@ -1666,7 +1808,7 @@ action('load', async () => {
 });
 action('open', async () => {
   pause();
-  if (!discard()) return;
+  if (!(await discard('打开其他工程'))) return;
   const file = await desktop.open();
   if (!file) return;
   const q = Model.parse(file.project);
@@ -1710,6 +1852,21 @@ async function save(as, template) {
     note((template ? '模板已保存，未包含音频与时间轴。' : '工程已保存。') + file);
   }
 }
+desktop.onQuestion(async (options) => {
+  const canSave = options.kind === 'exit' && !working && !drag && !focusItem && !hasDialog();
+  if (canSave) pause();
+  const answer = await Prompts.ask(canSave ? { ...options, extra: '保存并退出' } : options);
+  if (canSave && answer === 2) {
+    try {
+      await guard(() => save(false, false));
+      return dirty ? 0 : 2;
+    } catch (error) {
+      fail(error);
+      return 0;
+    }
+  }
+  return answer;
+});
 action('save', () => save(false, false));
 action('saveAs', () => save(true, false));
 action('template', () => save(true, true));
@@ -1731,22 +1888,29 @@ function summary() {
   $('fps').value = String(fps);
   const bitrate = ExportProfiles.kbps(w, h, $('quality').value);
   const webm = $('format').value === 'webm';
+  const aspect = $('exportRatio').value === 'project' ? p.ratio : $('exportRatio').value;
+  $('outputAspect').textContent =
+    (aspect === '256:135' ? '8K DCI' : aspect) + ' · ' + (webm ? 'WebM' : $('format').value.toUpperCase());
+  $('outputName').textContent = $('outputName').title = p.title || '未命名工程';
+  $('outputDuration').textContent = Workspace.timeCode(p.duration);
   $('bitrate').textContent =
     (webm ? '视频目标 ' : '视频 ') + bitrate.toLocaleString('en-US') + ' kbps　·　音频 320 kbps';
   $('rateTips').textContent =
     (webm ? 'WebM 使用可变码率，静态画面实际码率可能较低。' : '') +
     (allowed.at(-1) === 30 ? '8K 最高 30 FPS，建议预留充足内存与磁盘空间。' : '4K 及以下最高 120 FPS。');
   const megabytes = ((bitrate + 320) * p.duration) / 8000;
-  $('videoInfo').textContent =
-    w +
-    ' × ' +
-    h +
-    '　·　' +
-    fps +
-    ' FPS　·　' +
-    fmt(p.duration, 1) +
-    '　·　约 ' +
-    (megabytes >= 1000 ? (megabytes / 1000).toFixed(2) + ' GB' : Math.ceil(megabytes) + ' MB');
+  const size = el('strong');
+  size.textContent =
+    '约 ' + (megabytes >= 1000 ? (megabytes / 1000).toFixed(2) + ' GB' : Math.ceil(megabytes) + ' MB');
+  $('videoInfo').replaceChildren(
+    w + ' × ' + h,
+    el('i'),
+    fps + ' FPS',
+    el('i'),
+    fmt(p.duration, 2),
+    el('i'),
+    size
+  );
   $('audioInfo').textContent =
     (media
       ? p.muted || !p.volume
@@ -1786,7 +1950,11 @@ action('export', async () => {
     const absent = await FontLibrary.restore(p);
     sync();
     paint(true);
-    if (absent.length && !confirm('仍有字体缺失：' + absent.join('、') + '。继续用备用字体导出吗？')) return;
+    if (absent.length && !(await Prompts.confirm({
+      icon: 'typography', title: '使用备用字体导出？',
+      message: '下列字体暂不可用。继续导出将使用备用字体，字形和换行可能改变。',
+      detail: absent.join('、'), ok: '继续导出',
+    }))) return;
   }
   $('exportRatio').value = 'project';
   $('exportRatio').options[0].textContent = '跟随工程 · ' + p.ratio;
@@ -1875,7 +2043,8 @@ action('render', async () => {
   }
 });
 Shortcuts.init({
-  blocked: () => working || !ready || !!focusItem || !!drag,
+  cancelInputUndo: Timing.cancelInputUndo,
+  blocked: () => working || !ready || !!focusItem || !!drag || TrackHeights.busy(),
   run(id) {
     if (id === 'lyrics') return selectRow(count());
     if (id === 'previous' || id === 'next') {
@@ -1883,9 +2052,7 @@ Shortcuts.init({
       return selectRow(order[clamp(order.indexOf(row) + (id === 'next' ? 1 : -1), 0, order.length - 1)]);
     }
     if (id === 'zoomIn' || id === 'zoomOut') {
-      const z = $('zoom');
-      z.value = +z.value + (id === 'zoomIn' ? 0.5 : -0.5);
-      return z.oninput();
+      return adjustZoom(id === 'zoomIn' ? 0.5 : -0.5);
     }
     const delta = { back: -1, forward: 1, stepBack: -0.1, stepForward: 0.1 }[id];
     if (delta) {
@@ -1897,13 +2064,29 @@ Shortcuts.init({
     $(id)?.click();
   },
 });
+Workspace.init({
+  onTheme: ruler,
+  duration: () => p.duration,
+  blocked: () => working || !ready || !!focusItem || !!drag || TrackHeights.busy(),
+  seekBy(delta) {
+    pause();
+    seek(t + delta);
+    followPlayhead();
+  },
+});
 new ResizeObserver(() => {
   fitStage();
   ruler();
 }).observe($('screen'));
 (async () => {
   $('highlight').hidden = true;
-  $('version').textContent = 'v' + (await desktop.info()).version;
+  const info = await desktop.info();
+  $('version').textContent = 'v' + info.version;
+  if (info.preview) {
+    document.title = '各唱各挑战 试用版';
+    $('checkStatus').textContent = '本地试用版';
+    $('checkPath').textContent = '试用版与正式版可同时安装，字体、快捷键和主题设置分别保存在本机。';
+  }
   await Promise.all([Stage.prepare(p), FontLibrary.loadAll()]);
   ready = true;
   tab('people');
@@ -1947,7 +2130,13 @@ async function showCheckResult() {
   const state = $('checkStatus').dataset.state;
   const retry = state === 'unavailable';
   $('currentDlg').dataset.state = state;
-  $('currentTitle').textContent = retry ? '无法检查更新' : state === 'current' ? '已是最新版本' : '开发版';
+  $('currentTitle').textContent = retry
+    ? '无法检查更新'
+    : state === 'current'
+      ? '已是最新版本'
+      : state === 'preview'
+        ? '本地试用版'
+        : '开发版';
   $('currentVersion').textContent = '各唱各挑战 ' + $('version').textContent;
   $('currentText').textContent =
     state === 'current' ? '没有需要下载的更新。下次启动时会自动检查。' : $('checkStatus').textContent;
@@ -1993,6 +2182,8 @@ async function checkNewVersion(manual, retry = false) {
       return;
     } else if (r.status === 'current') {
       checkStatus('current', '已是最新版本 ' + $('version').textContent, r.route);
+    } else if (r.status === 'preview') {
+      checkStatus('preview', '此试用版单独安装，不会下载或安装正式版更新。请使用正式版接收自动更新。');
     } else if (r.status === 'development') {
       checkStatus('development', '开发版不检查更新。请使用 Setup 安装软件。');
     } else {

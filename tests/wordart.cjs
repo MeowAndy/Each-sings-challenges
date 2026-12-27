@@ -2,6 +2,7 @@
 
 // Use a private Electron profile. Check remote sync, applying styles, offline
 // favorites and a real MP4 with a separate, independently editable style per cue.
+const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs'),
@@ -75,7 +76,6 @@ async function run(offline) {
           filePath: opts.defaultPath.endsWith('.escproj') ? proj : mp4,
         });
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [proj] });
-        dialog.showMessageBoxSync = () => 1;
         globalThis.requests = [];
         const s = session.fromPartition('esc-wordart', { cache: false });
         s.webRequest.onCompleted((r) => globalThis.requests.push([new URL(r.url).hostname, r.statusCode]));
@@ -85,13 +85,13 @@ async function run(offline) {
     );
     page = await app.firstWindow();
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('dialog', (d) => d.accept());
+    await handleQuestions(page);
     page.setDefaultTimeout(20000);
     await page.waitForFunction(() => document.getElementById('time')?.textContent.includes('01:12'));
     const click = (key) => page.click('#' + key);
     const cards = page.locator('#fxCards .artPick:visible');
     if (offline) {
-      await click('open');
+      await fileAction(page, 'open');
       await page.waitForFunction(() => !working && p.title === '艺术字全样');
       const count = await page.evaluate(() => p.rows.at(-1).filter((c) => c.style?.fx.finish).length);
       assert.equal(count, seed.styles.length);
@@ -181,7 +181,7 @@ async function run(offline) {
             a: i / 10,
             b: (i + 1) / 10,
             text: '星光合唱团',
-            style: { color, stroke, strokeColor, opacity: 100, fx: Model.lyricEffects(fx) },
+            style: { color, stroke, strokeColor, opacity: 100, fx: Model.lyricEffects({ ...fx, motion: 'none' }) },
           }))
         );
         p = Model.parse(Model.portable(p));
@@ -210,7 +210,7 @@ async function run(offline) {
         path.join(dir, 'expected.rgb'),
         Buffer.concat(results.map((s) => Buffer.from(s, 'base64')))
       );
-      await click('saveAs');
+      await fileAction(page, 'saveAs');
       await page.waitForFunction(() => !working && !dirty);
       assert(fs.existsSync(project));
     }

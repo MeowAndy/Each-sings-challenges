@@ -88,6 +88,24 @@ const Intervals = (() => {
     return seconds(light(erase(clips, from), to));
   }
 
+  // Ordered, non-overlapping cues intersect a time selection in one continuous
+  // slice. A shared endpoint alone does not select the neighboring lyric.
+  function lyricRange(clips, left, right) {
+    const { a, b } = range(left, right);
+    function boundary(before) {
+      let lo = 0, hi = clips.length;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (before(clips[mid])) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    }
+    const first = boundary((c) => ms(c.b) <= a);
+    const end = a === b ? first : boundary((c) => ms(c.a) < b);
+    return { first, length: end - first };
+  }
+
   // Compute every preview from the row at pointer-down. Reversing a drag must
   // restore any gap or neighboring cue that the pointer has already crossed.
   function retimeLyric(clips, index, start, end, duration, mode = 'input') {
@@ -124,6 +142,6 @@ const Intervals = (() => {
     return { a: a / 1000, b: b / 1000, prevEnd, nextStart };
   }
 
-  return Object.freeze({ edit, move, retimeLyric });
+  return Object.freeze({ edit, move, retimeLyric, lyricRange });
 })();
 if (typeof module !== 'undefined') module.exports = Intervals;

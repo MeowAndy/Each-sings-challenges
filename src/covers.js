@@ -79,6 +79,7 @@ const CoverEditor = (() => {
       view?.media?.player.pause();
     }
     id('coverPlay').textContent = '播放预览';
+    id('coverPlay').dataset.icon = 'player-play';
   }
   function draw(time) {
     const { preview, timing, side } = view;
@@ -176,8 +177,10 @@ const CoverEditor = (() => {
         : current().opacity === 100
           ? '已遮住合唱画面。降低蒙版浓度可显示虚化背景。'
           : '头像和歌词在蒙版下继续播放，上方的文字保持清晰。';
-    for (const key of ['titleSize', 'subtitleSize', 'opacity', 'blur'])
+    for (const key of ['titleSize', 'subtitleSize', 'opacity', 'blur']) {
+      Workspace.refreshControl(field(key));
       field(key).nextElementSibling.textContent = current()[key] + '%';
+    }
     for (const btn of id('coverResults').children)
       btn.setAttribute('aria-pressed', String(current().title === btn.textContent));
     draw(view.still);
@@ -391,6 +394,7 @@ const CoverEditor = (() => {
       frame = requestAnimationFrame(tick);
     }
     id('coverPlay').textContent = '暂停预览';
+    id('coverPlay').dataset.icon = 'player-pause';
     draw(start);
     frame = requestAnimationFrame(tick);
   };

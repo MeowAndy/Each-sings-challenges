@@ -2,6 +2,7 @@
 
 // Exercise the editor and its actual video writer in an isolated, offline profile.
 // Set ESC_EXE to test a packaged build. ESC_COVER_EXAMPLE keeps the verified pair.
+const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -154,7 +155,7 @@ async function run() {
     const page = await app.firstWindow();
     page.setDefaultTimeout(15000);
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('dialog', (d) => d.accept());
+    await handleQuestions(page);
     await app.evaluate(
       ({ dialog, ipcMain }, [oldFile, newFile, mp4]) => {
         for (const channel of ['checkUpdates', 'downloadUpdate', 'installUpdate']) {
@@ -167,7 +168,6 @@ async function run() {
           canceled: false,
           filePath: opts.defaultPath.endsWith('.escproj') ? newFile : mp4,
         });
-        dialog.showMessageBoxSync = () => 1;
       },
       [legacy, project, movie]
     );
@@ -195,7 +195,7 @@ async function run() {
       return old;
     });
     await writeProject(legacy, { project: fixture });
-    await click('open');
+    await fileAction(page, 'open');
     await page.waitForFunction(() => !working && p.duration === 8);
     const initial = await settings();
     assert.equal(initial.intro.enabled, false);
@@ -299,14 +299,14 @@ async function run() {
       assert.deepEqual(await settings(), saved);
     }
 
-    await click('saveAs');
+    await fileAction(page, 'saveAs');
     await page.waitForFunction(() => !working && !dirty);
     const disk = (await readProject(project)).project;
     assert.deepEqual(disk.rows, fixture.rows);
     assert.equal(disk.duration, 8);
-    await click('new');
+    await fileAction(page, 'new');
     await page.waitForFunction(() => !working && p.duration !== 8);
-    await click('open');
+    await fileAction(page, 'open');
     await page.waitForFunction(() => !working && p.duration === 8);
     assert.deepEqual(await settings(), saved);
     const references = await referenceFrames(page);

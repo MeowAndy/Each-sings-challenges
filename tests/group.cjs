@@ -1,6 +1,7 @@
 'use strict';
 
 // Drive real Electron pointer and keyboard events. Only file dialogs are stubbed.
+const { fileAction, seconds, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -28,12 +29,11 @@ async function main() {
     await app.evaluate(({ dialog }, target) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target] });
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: target });
-      dialog.showMessageBoxSync = () => 1;
     }, file);
     pg = await app.firstWindow();
     pg.setDefaultTimeout(8000);
     pg.on('pageerror', (error) => errors.push(error.message));
-    pg.on('dialog', (dialog) => dialog.accept());
+    await handleQuestions(pg);
     const click = (id) => pg.click('#' + id);
     const rows = () => pg.evaluate(() => p.rows);
     const picked = () =>
@@ -42,7 +42,7 @@ async function main() {
           Number(box.parentElement.id.slice(4))
         )
       );
-    const span = () => pg.evaluate(() => ({ a: +$('a').value, b: +$('b').value }));
+    const span = async () => ({ a: await seconds(pg, 'a'), b: await seconds(pg, 'b') });
     const verifySpan = (c, a, b) => {
       assert(
         Math.abs(c.a - a) < 0.25 && Math.abs(c.b - b) < 0.25,
@@ -196,12 +196,12 @@ async function main() {
     await leave();
     console.log('Lyrics supplied a shared range without changing text or timing. Esc cleared selection.');
 
-    await click('saveAs');
+    await fileAction(pg, 'saveAs');
     await pg.waitForFunction(() => !dirty && !working);
     assert.deepEqual((await readProject(file)).project.rows, expected);
-    await click('new');
+    await fileAction(pg, 'new');
     await pg.waitForFunction(() => !working && p.rows.every((r) => r.length === 0));
-    await click('open');
+    await fileAction(pg, 'open');
     await pg.waitForFunction(() => !working && p.rows[8]?.length === 12);
     assert.deepEqual(await rows(), expected);
     assert.deepEqual(await picked(), []);

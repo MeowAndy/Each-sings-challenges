@@ -2,6 +2,7 @@
 
 // npm run smoke exercises the development app. Set ESC_EXE to an installed
 // EachSingsChallenges.exe for the exact same test against the distribution.
+const { fileAction, seconds, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const { execFileSync, spawnSync } = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -120,7 +121,10 @@ function verifyMovie() {
     for (let i = 0; i < pixels; i++) sum += Math.abs(strip[a * pixels + i] - strip[b * pixels + i]);
     return sum / pixels;
   };
-  assert(delta(20, 21) > 2, 'Lyrics missing at frame 21');
+  const fade = [21, 24, 27, 33].map((i) => delta(20, i));
+  console.log('Mean lyric brightness changes during fade-in', fade);
+  assert(fade[0] < 2 && fade[1] > fade[0] + 1 && fade[2] > fade[1], 'Lyrics should fade in from frame 21');
+  assert(fade[3] > fade[2] && delta(33, 47) < 2, 'Lyrics should reach full opacity and hold');
   assert(delta(47, 48) > 2, 'Lyrics did not end at frame 48');
   assert(delta(20, 48) < 2, 'The lyric strip did not return to its original state');
   console.log('MP4 H.264 960×720, 75 frames; audible AAC 48 kHz; active on frames 12–53, lyrics on 21–47.');
@@ -163,8 +167,6 @@ async function main() {
         if (!paths[ext]) throw Error('Unexpected save format: ' + ext);
         return { canceled: false, filePath: paths[ext] };
       };
-      dialog.showMessageBoxSync = () => 1;
-      dialog.showMessageBox = async () => ({ response: 1 });
     }, files);
     page = await app.firstWindow();
     page.setDefaultTimeout(12000);
@@ -177,7 +179,7 @@ async function main() {
       await click('#head' + row);
       await page.fill('#a', String(a));
       await page.fill('#b', String(b));
-      await click('#apply');
+      await click('#addInterval');
       await page.waitForSelector(clip(row));
     };
 
@@ -185,14 +187,12 @@ async function main() {
     assert.match(await page.innerText('#time'), /^01:12/);
     assert.match(await page.innerText('#now'), /阿青/);
     assert.match(await page.innerText('#now'), /阿唱/);
-    await page.evaluate(() => {
-      window.confirm = () => true;
-    });
+    await handleQuestions(page);
     await shot('initial');
     await click('#load');
     await page.waitForFunction(() => document.querySelector('#song').textContent.includes('测试信号'));
     assert.equal(await page.locator('#tracks .clip').count(), 0);
-    assert.equal(Number(await page.inputValue('#duration')), 2.5);
+    assert.equal(await seconds(page, 'duration'), 2.5);
     // This scenario verifies exact on/off frames. tests/fade.cjs additionally
     // verifies interpolated transitions in both the preview and the MP4.
     await click('[data-tab=scene]');
@@ -202,22 +202,30 @@ async function main() {
       control.dispatchEvent(new Event('change', { bubbles: true }));
     });
     assert.equal(await page.evaluate(() => p.fadeMs), 0);
-    await add(2, 0.4, 1.8);
-    await add(8, 0.7, 1.6);
+    // The decoded MP4 must reflect the live edits, not these initial drafts.
+    await add(2, 0.2, 2.2);
+    await page.fill('#a', '0.4');
+    await page.fill('#b', '1.8');
+    assert.deepEqual(await page.evaluate(() => selected()), { a: 0.4, b: 1.8 });
+    await add(8, 0.5, 1.9);
+    await page.fill('#a', '0.7');
+    await page.fill('#b', '1.6');
+    assert.deepEqual(await page.evaluate(() => [selected().a, selected().b]), [0.7, 1.6]);
     await page.fill('#words', lyric);
     await page.locator('#words').blur();
     await shot('edited');
 
-    await click('#saveAs');
+    await fileAction(page, 'saveAs');
     await waitForFile(files.escproj);
     const saved = await readProject(files.escproj);
     assert.equal(saved.template, false);
     assert.equal(saved.project.fadeMs, 0);
+    assert.equal(saved.project.lyric.fx.motion, 'fade');
     assert.deepEqual(saved.audio, fs.readFileSync(files.wav));
     assert.deepEqual(saved.project.rows[2], [{ a: 0.4, b: 1.8 }]);
     assert.deepEqual(saved.project.rows[8], [{ a: 0.7, b: 1.6, text: lyric }]);
 
-    await click('#template');
+    await fileAction(page, 'template');
     await waitForFile(files.esctpl);
     const preset = await readProject(files.esctpl);
     assert.equal(preset.template, true);
@@ -227,18 +235,18 @@ async function main() {
     assert.deepEqual(preset.project.people, saved.project.people);
 
     // Remove the dependency on the original input before checking reopen.
-    await click('#new');
+    await fileAction(page, 'new');
     await page.waitForFunction(() => !document.querySelector('#tracks .clip'));
     fs.renameSync(files.wav, files.wav + '.moved');
-    await click('#open');
+    await fileAction(page, 'open');
     await page.waitForFunction(() => document.querySelector('#head2').textContent.includes('阿青'));
     assert.equal(await page.locator('#tracks .clip').count(), 0);
-    await click('#open');
+    await fileAction(page, 'open');
     await page.waitForSelector(clip(2));
     await click(clip(8));
     assert.equal(await page.inputValue('#words'), lyric);
     assert.equal(await page.evaluate(() => p.fadeMs), 0);
-    assert.equal(Number(await page.inputValue('#duration')), 2.5);
+    assert.equal(await seconds(page, 'duration'), 2.5);
     assert.match(await page.innerText('#song'), /测试信号/);
     console.log('Embedded audio, timeline, lyrics, template and project reopen passed.');
 

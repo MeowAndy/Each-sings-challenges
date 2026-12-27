@@ -2,6 +2,7 @@
 
 // Exercise each export through Electron's UI. Keep the four clips short and
 // encode/decode sequentially to avoid concurrent 8K buffers.
+const { fileAction, handleQuestions } = require('./ui-helpers.cjs');
 const { _electron } = require('playwright-core');
 const { spawnSync } = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -71,10 +72,9 @@ async function main() {
   try {
     page = await app.firstWindow();
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('dialog', (d) => d.accept());
+    await handleQuestions(page);
     page.setDefaultTimeout(15000);
     await app.evaluate(({ dialog }) => {
-      dialog.showMessageBoxSync = () => 1;
     });
     const choose = (id, value) => page.selectOption('#' + id, String(value));
     const values = (id) =>
@@ -88,7 +88,7 @@ async function main() {
       assert(info.includes(w + '×' + h), info);
     };
     await page.waitForFunction(() => document.getElementById('time')?.textContent.includes('01:12'));
-    await page.click('#new');
+    await fileAction(page, 'new');
     await page.waitForFunction(() => !working && p.rows.every((r) => r.length === 0));
     await page.click('[data-tab="scene"]');
     await page.fill('#duration', String(duration));

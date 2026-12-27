@@ -289,14 +289,20 @@
     const ew = extent(a, c),
       eh = extent(b, d);
     fontSize = Math.min(fontSize, box.w / ew, box.h / eh);
-    const w = ew * fontSize,
-      h = eh * fontSize;
+    // Stretch after wrapping so a corner drag cannot unexpectedly split a line.
+    // Apply the scale to glyphs before rasterizing at the final video resolution.
+    const natural = { w: ew * fontSize, h: eh * fontSize };
+    const sx = Math.min((style.stretchX ?? 100) / 100, canvas.width / natural.w);
+    const sy = Math.min((style.stretchY ?? 100) / 100, canvas.height / natural.h);
+    const w = natural.w * sx,
+      h = natural.h * sy;
     const anchor = style.align === 'left' ? -0.5 : style.align === 'right' ? 0.5 : 0;
     const x = clamp(box.x + box.w / 2 + (box.w - w) * anchor, w / 2, canvas.width - w / 2);
     const y = box.y + box.h / 2;
     return {
       bounds: rect(x, y, w, h),
-      matrix: [a, b, c, d],
+      natural, sx, sy,
+      matrix: [a * sx, b * sy, c * sx, d * sy],
       lines: tm.lines,
       unit,
       fontSize,
@@ -356,6 +362,7 @@
     const lyric = lyricLayout(canvas, style, clip?.text || '', area, unit);
     return {
       boxes: { avatars, harmonies, names, lyric: lyric.bounds, band },
+      area,
       labels,
       unit,
       lyric,
@@ -366,6 +373,15 @@
 
   function layout(canvas, p, time) {
     return composition(canvas, p, time).boxes;
+  }
+
+  // The editor works with the same full-size, unanimated box as the renderer.
+  // Between cues the handles edit the wrapping area instead of invisible text.
+  function lyricFrame(canvas, p, time) {
+    const { lyric, area, clip } = composition(canvas, p, time);
+    return clip?.text
+      ? { box: lyric.bounds, natural: lyric.natural, region: false }
+      : { box: area, region: true };
   }
 
   // Keep a single background layer per canvas. The preview and export canvases
@@ -619,15 +635,15 @@
   let lyricLayers = new WeakMap();
   function lyricLayer(canvas, style, layout, highlight) {
     const { fx } = style;
-    const { lines, matrix, fontSize, step, tx, unit, bounds, depth } = layout;
+    const { lines, matrix, fontSize, step, tx, unit, bounds, depth, sx, sy } = layout;
     const key = JSON.stringify([style, lines, fontSize, tx, unit, bounds.w, bounds.h, highlight]);
     const cached = lyricLayers.get(canvas);
     if (cached?.key === key) return cached.layer;
     const layer = cached?.layer || document.createElement('canvas');
     // Extra space for stroke joins, diacritics and decorative overhangs.
-    const pad = Math.ceil(fontSize * 0.55) + 2;
-    const w = Math.ceil(bounds.w) + 2 * pad,
-      h = Math.ceil(bounds.h) + 2 * pad;
+    const pad = (scale) => Math.ceil(fontSize * scale * 0.55) + 2;
+    const w = Math.ceil(bounds.w) + 2 * pad(sx),
+      h = Math.ceil(bounds.h) + 2 * pad(sy);
     if (layer.width !== w) layer.width = w;
     if (layer.height !== h) layer.height = h;
     const ctx = layer.getContext('2d');
@@ -653,10 +669,10 @@
       });
     }
     function transform(offset) {
-      ctx.setTransform(...matrix, (w - depth) / 2 + offset, (h - depth) / 2 + offset);
+      ctx.setTransform(...matrix, w / 2 + (offset - depth / 2) * sx, h / 2 + (offset - depth / 2) * sy);
     }
     // Draw in screen space so extrusion stays down-right on mirrored type.
-    const steps = Math.min(64, Math.ceil(depth));
+    const steps = Math.min(64, Math.ceil(depth * Math.max(sx, sy)));
     for (let i = steps; i > 0; i--) {
       transform((depth * i) / steps);
       if (outer) print(fx.depthColor, outer);
@@ -684,7 +700,7 @@
   }
 
   function paintLyric(ctx, style, layout, progress) {
-    const { bounds, fontSize, lines, tx, step, unit } = layout;
+    const { bounds, fontSize, lines, tx, step, unit, sx, sy } = layout;
     const { fx } = style;
     if (style.opacity === 0 || !lines.some(Boolean)) return;
     const entering = fx?.motion && fx.motion !== 'none' && fx.motion !== 'karaoke';
@@ -699,17 +715,19 @@
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
       ctx.shadowColor = 'rgba(8,18,25,.85)';
-      ctx.shadowOffsetY = unit * 0.21;
-      ctx.shadowBlur = unit * 0.65;
+      ctx.translate(x, y);
+      ctx.scale(sx, sy);
+      ctx.shadowOffsetY = unit * 0.21 * sy;
+      ctx.shadowBlur = unit * 0.65 * sy;
       ctx.font = fontAt(style.font, fontSize);
       ctx.fillStyle = style.color;
       ctx.textAlign = style.align || 'center';
       ctx.strokeStyle = style.strokeColor;
       ctx.lineWidth = Math.min(style.stroke * unit, fontSize * 0.32);
       lines.forEach((line, i) => {
-        const baseline = y + (i - (lines.length - 1) / 2) * step;
-        if (style.stroke > 0) ctx.strokeText(line, x + tx, baseline);
-        ctx.fillText(line, x + tx, baseline);
+        const baseline = (i - (lines.length - 1) / 2) * step;
+        if (style.stroke > 0) ctx.strokeText(line, tx, baseline);
+        ctx.fillText(line, tx, baseline);
       });
       ctx.restore();
       return;
@@ -721,9 +739,9 @@
         .toString(16)
         .padStart(2, '0');
       ctx.shadowColor = fx.shadowColor + alpha;
-      ctx.shadowBlur = (fontSize * fx.blur) / 100;
-      ctx.shadowOffsetX = fx.shadow === 'drop' ? (fontSize * fx.shadowX) / 100 : 0;
-      ctx.shadowOffsetY = fx.shadow === 'drop' ? (fontSize * fx.shadowY) / 100 : 0;
+      ctx.shadowBlur = (fontSize * sy * fx.blur) / 100;
+      ctx.shadowOffsetX = fx.shadow === 'drop' ? (fontSize * sx * fx.shadowX) / 100 : 0;
+      ctx.shadowOffsetY = fx.shadow === 'drop' ? (fontSize * sy * fx.shadowY) / 100 : 0;
     }
     ctx.translate(x, y);
     if (t < 1 && entering) {
@@ -735,7 +753,7 @@
         ctx.clip(mask);
       } else {
         ctx.globalAlpha *= t;
-        if (fx.motion === 'rise') ctx.translate(0, fontSize * 0.65 * (1 - t));
+        if (fx.motion === 'rise') ctx.translate(0, fontSize * sy * 0.65 * (1 - t));
         if (fx.motion === 'flip') ctx.scale(1, t);
         if (fx.motion === 'zoom') ctx.scale(0.7 + 0.3 * t, 0.7 + 0.3 * t);
       }
@@ -1136,5 +1154,5 @@
     lyricLayers = new WeakMap();
     coverLayers = new WeakMap();
   }
-  window.Stage = Object.freeze({ prepare, draw, drawLyric, defaults, layout, resetMetrics });
+  window.Stage = Object.freeze({ prepare, draw, drawLyric, defaults, layout, lyricFrame, resetMetrics });
 })();

@@ -81,8 +81,8 @@ const WordArt = (() => {
     }
     if (reset) cards.scrollTop = 0;
     saved.setAttribute('aria-pressed', String(view.onlySaved));
-    saved.textContent =
-      (view.onlySaved ? '★ ' : '☆ ') + '收藏' + (favorites.size ? ' ' + favorites.size : '');
+    saved.dataset.icon = 'star';
+    saved.textContent = '收藏' + (favorites.size ? ' ' + favorites.size : '');
     id('artCount').textContent =
       n === view.tiles.size ? '共 ' + n + ' 套' : n + ' / ' + view.tiles.size + ' 套';
     empty.hidden = !!n;
@@ -92,7 +92,7 @@ const WordArt = (() => {
   }
   function starState(star, item) {
     const on = favorites.has(item.id);
-    star.textContent = on ? '★' : '☆';
+    star.dataset.icon = on ? 'star-filled' : 'star';
     star.setAttribute('aria-pressed', String(on));
     star.title = (on ? '取消收藏' : '收藏') + '「' + item.name + '」';
     star.setAttribute('aria-label', star.title);

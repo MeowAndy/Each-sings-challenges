@@ -1,6 +1,4 @@
 #keysDlg {
-  width: min(740px, 92vw);
-  height: min(710px, 91vh);
   padding: 0;
   overflow: hidden;
   --key-columns: minmax(155px, 1fr) repeat(2, minmax(168px, 0.95fr));
@@ -19,19 +17,16 @@
   gap: 10px;
 }
 .keysHeading {
-  padding: 21px 24px 16px;
   justify-content: space-between;
 }
 #keysDlg input[type='search'] {
   width: 228px;
 }
 .keysGroups {
-  gap: 20px;
   border-bottom: 1px solid var(--line);
   padding: 0 24px;
 }
 .keysGroups button {
-  font-size: 13px;
   padding: 5px 3px 9px;
   color: var(--dim);
   border: 0;
@@ -53,70 +48,43 @@
 }
 .keysColumns {
   padding-block: 9px;
-  background: var(--bg);
-  font-size: 12px;
-  color: var(--dim);
 }
 .keysRows {
   overflow: auto;
   scrollbar-gutter: stable;
 }
 .keysRow {
-  min-height: 46px;
   border-bottom: 1px solid #303939;
-  font-size: 13px;
 }
 .keysRow:hover,
 .keysRow:focus-within {
-  background: #1d2b2a;
-}
-.keysCell {
-  gap: 4px;
+  background: var(--surface);
 }
 .keysBind {
   flex: 1;
-  background: #13191a;
-  border-color: #394444;
-  font:
-    13px/1.4 Consolas,
-    'Microsoft YaHei UI',
-    sans-serif;
   min-height: 30px;
 }
 .keysBind.keysEmpty {
-  color: #95a6a3;
   background: transparent;
-  border-style: dashed;
-  border-color: #435051;
-  font-size: 12px;
 }
 #keysDlg .keysBind.keysListening {
   color: var(--mint);
   border-color: var(--mint);
-  background: #17382d;
+  background: var(--tint);
 }
 .keysClear {
   min-height: 25px;
   width: 25px;
   padding: 0;
-  color: var(--dim);
-  background: transparent;
-  border-color: transparent;
   font-size: 18px;
 }
 .keysClear:disabled {
   visibility: hidden;
 }
-.keysClear:enabled:hover {
-  color: var(--red);
-}
 .keysNotice {
   min-height: 49px;
   padding: 7px 24px;
   justify-content: space-between;
-  background: #151c1d;
-  color: var(--dim);
-  font-size: 13px;
   border-top: 1px solid var(--line);
 }
 .keysWarning,
@@ -143,4 +111,102 @@
   .keysRow {
     min-height: 41px;
   }
+}
+
+#keysDlg {
+  width: min(828px, 92vw);
+  height: min(685px, 90vh);
+}
+.keysHeading {
+  padding: 20px 25px 15px;
+}
+.keysGroups {
+  gap: 27px;
+}
+.keysGroups button {
+  font-size: 14px;
+  font-weight: 490;
+  padding-bottom: 12px;
+}
+.keysColumns {
+  font-size: 13px;
+  background: var(--workspace);
+  color: var(--dim);
+}
+.keysRow {
+  border-color: var(--line);
+  min-height: 47px;
+  color: var(--normal);
+  font-size: 14px;
+}
+.keysBind {
+  gap: 6px;
+  background: transparent;
+  border-color: transparent;
+  font: 12px var(--ui);
+  color: var(--dim);
+  justify-content: flex-start;
+  padding-inline: 0;
+}
+.keysBind kbd {
+  font: 500 13px var(--ui);
+  color: var(--fg);
+  background: var(--btn);
+  border: 1px solid var(--inputline);
+  border-bottom-width: 2px;
+  height: 27px;
+  padding: 3px 9px;
+  min-width: 27px;
+  border-radius: 6px;
+}
+.keysBind.keysEmpty {
+  font: 12px var(--ui);
+  color: var(--dim);
+  border: 0;
+  justify-content: flex-start;
+}
+.keysCell {
+  gap: 0;
+}
+.keysClear {
+  color: var(--faint);
+  background: transparent;
+  border: 0;
+}
+.keysClear svg {
+  width: 14px;
+  height: 14px;
+}
+.keysNotice {
+  background: var(--workspace);
+  font-size: 13px;
+  color: var(--dim);
+}
+.keysBottom {
+  padding-block: 16px;
+  align-items: center;
+}
+.keysBottom button {
+  min-height: 35px;
+}
+.keysBottom .keysReset {
+  color: var(--label);
+  background: none;
+  border: 0;
+  padding-left: 0;
+}
+
+.keysCell {
+  min-width: 0;
+}
+.keysBind {
+  overflow: auto;
+  min-width: 0;
+}
+.keysClear {
+  --icon-size: 14px;
+  flex: none;
+}
+.keysClear:enabled:hover {
+  color: var(--danger);
 }

@@ -25,8 +25,12 @@ async function run() {
     ],
   });
   try {
-    await app.evaluate(async ({ app, ipcMain, dialog, session }) => {
+    const offered = await app.evaluate(async ({ app, ipcMain, dialog, session }) => {
       await app.whenReady();
+      // Simulate the next stable build, including when exercising a local preview.
+      const current = app.getVersion();
+      const [major, minor, patch] = current.split('-')[0].split('.').map(Number);
+      const version = [major, minor, current.includes('-') ? patch : patch + 1].join('.');
       const state = (globalThis.updateTest = { actions: [], unexpected: [], mode: 'success' });
       for (const s of [
         session.defaultSession,
@@ -43,7 +47,7 @@ async function run() {
       };
       mock('checkUpdates', () => ({
         status: 'available',
-        version: '1.1.6',
+        version,
         notes: '这是模拟更新，用于展示工程有未保存修改时的选项。',
         route: '本地测试',
       }));
@@ -75,6 +79,7 @@ async function run() {
         state.unexpected.push('file');
         return { canceled: true };
       };
+      return version;
     });
     const page = await app.firstWindow();
     page.setDefaultTimeout(12000);
@@ -94,7 +99,7 @@ async function run() {
     const offer = async (edited, manual = true) => {
       if (manual) await click('checkTop');
       await page.waitForSelector('#updateDlg[open]');
-      assert.match(await page.innerText('#updateTitle'), /v1\.1\.6/);
+      assert.equal(await page.innerText('#updateTitle'), '发现新版本 v' + offered);
       assert.equal(await page.isVisible('#discardNotice'), edited);
       if (edited) assert.match(await page.innerText('#discardNotice'), /丢失未保存/);
       assert.deepEqual(

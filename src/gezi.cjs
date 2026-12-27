@@ -30,7 +30,7 @@ async function checkApp(file) {
   return resolved;
 }
 
-function registerGezi({ dialog, clipboard, shell, handle, window }) {
+function registerGezi({ dialog, clipboard, shell, askEditor, handle, window }) {
   // The renderer cannot supply a program path or arguments. Keep the user's
   // selection for this process only and confirm the actual path every time.
   let previous;
@@ -55,14 +55,10 @@ function registerGezi({ dialog, clipboard, shell, handle, window }) {
       do {
         if (!file) file = await choose();
         if (!file) return false;
-        const { response } = await dialog.showMessageBox(window(), {
-          type: 'question',
-          title: '打开外部程序',
-          message: '复制夸克链接并打开 GeZi？',
-          detail: file + '\n\n请确认你信任这个程序。打开后在 GeZi 中粘贴链接并解析。',
-          buttons: ['取消', '复制并打开', '重新选择程序'],
-          defaultId: 0,
-          cancelId: 0,
+        const response = await askEditor({
+          kind: 'external', icon: 'link', title: '复制夸克链接并打开 GeZi？',
+          message: '请确认你信任下方程序。打开后，在 GeZi 中粘贴链接并解析。',
+          detail: file, ok: '复制并打开', extra: '重新选择程序',
         });
         if (response === 2) file = null;
         else if (response !== 1) return false;

@@ -1,36 +1,13 @@
 #importLrc {
-  color: #a4f6d9;
-  background: #213b35;
-  border-color: #467568;
   padding: 4px 10px;
-}
-#importLrc:hover:enabled {
-  background: #305448;
-  border-color: var(--mint);
-}
-#importLrc:active:enabled {
-  background: #396759;
 }
 #lyricTools {
   display: grid;
   grid-template-columns: repeat(3, minmax(max-content, 1fr));
-  gap: 6px;
 }
 #lyricTools button {
-  min-height: 35px;
   padding: 4px 3px;
-  gap: 4px;
 }
-#importLrc svg,
-#lyricTools svg {
-  width: 16px;
-  height: 16px;
-  color: var(--mint);
-}
-#lyricLibrary svg {
-  color: #c9b6ff;
-}
-#lyricArt svg,
 #lyricScope small {
   color: var(--gold);
 }
@@ -38,8 +15,6 @@
   font-size: 12px;
 }
 #fxDialog {
-  width: min(1120px, 94vw);
-  height: min(640px, 91vh);
   max-height: none;
   padding: 0;
   overflow: hidden;
@@ -55,10 +30,6 @@
 #fxModes {
   border: none;
   gap: 24px;
-}
-#fxModes button {
-  font-size: 16px;
-  padding: 8px 4px 14px;
 }
 .fxHeader .fxClose {
   font: 24px Arial;
@@ -79,7 +50,6 @@
 .fxView {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  padding: 16px 20px;
   background: #141a1b;
   gap: 14px;
 }
@@ -97,14 +67,6 @@
   overflow: hidden;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
-#fxPreview {
-  max-width: 100%;
-  max-height: 100%;
-}
-#fxCompare[aria-pressed='true'] {
-  background: var(--gold);
-  color: #201d16;
-}
 .fxPlayback output {
   font-size: 13px;
   color: var(--dim);
@@ -116,11 +78,9 @@
 #fxGallery {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  padding: 12px 14px 12px 22px;
   gap: 12px;
 }
 #fxTabs {
-  gap: 8px;
   justify-content: space-between;
   margin-right: 8px;
 }
@@ -128,10 +88,6 @@
 #fxCards {
   overflow: auto;
   padding: 2px 10px 2px 1px;
-}
-#fxFields .adjust {
-  min-height: 37px;
-  gap: 12px;
 }
 #fxFields .adjust:not(.simple) {
   grid-template-columns: 78px 1fr 57px;
@@ -148,28 +104,15 @@
 #fxFields small {
   margin: 12px 0;
 }
-#fxDialog.browseArt {
-  width: min(1320px, 95vw);
-  height: min(742px, 91vh);
-}
-.browseArt .fxContent {
-  grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
-}
 #fxTabs {
   gap: 4px;
 }
-#fxTabs button {
-  font-size: 13px;
-  padding-inline: 3px;
-}
 #fxGallery {
   grid-template-rows: auto minmax(0, 1fr) auto;
-  padding: 18px 14px 12px 18px;
 }
 .artFilters {
   display: grid;
   grid-template-columns: 1fr 27% auto;
-  gap: 9px;
   margin-right: 10px;
 }
 .artQuery {
@@ -192,16 +135,14 @@
 }
 #artSaved[aria-pressed='true'] {
   color: var(--gold);
-  border-color: #927e4a;
-  background: #393326;
+  border-color: var(--captionEdge);
+  background: var(--captionBg);
 }
 #fxCards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
   align-content: start;
   grid-auto-rows: max-content;
-  scrollbar-gutter: stable;
 }
 #fxCards article {
   position: relative;
@@ -212,20 +153,13 @@
   width: 100%;
   flex-direction: column;
   align-items: stretch;
-  padding: 8px 7px 6px;
-  border: 1px solid #364445;
-  border-radius: 7px;
   font-size: 12px;
-  gap: 6px;
-  color: #cbd6d4;
-  background: #101719;
 }
 #fxCards .artPick span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   margin: 0 25px 0 3px;
-  text-align: left;
 }
 #fxCards canvas {
   width: 100%;
@@ -234,32 +168,18 @@
 }
 #fxCards .artPick:hover {
   background: #253335;
-  border-color: #93a4a2;
-}
-#fxCards .artPick[aria-pressed='true'] {
-  border-color: var(--mint);
-  color: var(--mint);
-  background: #19372f;
 }
 #fxCards .artStar {
   position: absolute;
-  bottom: 2px;
-  right: 4px;
   min-height: 26px;
   width: 27px;
   border: none;
   background: transparent;
-  color: #90a49f;
   font: 17px 'Segoe UI Symbol';
   padding: 0;
 }
-#fxCards .artStar:hover,
-#fxCards .artStar[aria-pressed='true'] {
-  color: var(--gold);
-}
 .artStatus {
   margin-right: 10px;
-  gap: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
   font-size: 12px;
@@ -295,4 +215,216 @@
 #fxOverride {
   gap: 6px;
   margin-right: 8px;
+}
+
+#fxDialog {
+  width: min(1174px, 94vw);
+  height: min(665px, 92vh);
+}
+.fxHeader {
+  min-height: 61px;
+  padding-inline: 25px;
+}
+#fxModes button {
+  font-size: 16px;
+  padding: 10px 5px 16px;
+}
+#fxTabs button {
+  font-size: 13px;
+  padding-inline: 4px;
+}
+#fxTuning {
+  padding: 13px 16px 13px 23px;
+}
+#fxFields .adjust {
+  min-height: 40px;
+  gap: 13px;
+  font-size: 14px;
+}
+#fxFields .adjust.simple {
+  grid-template-columns: 78px 1fr;
+}
+#fxFields small {
+  line-height: 1.7;
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+#fxLine {
+  font-size: 15px;
+}
+#fxDialog.browseArt {
+  width: min(1340px, 95vw);
+  height: min(697px, 92vh);
+}
+.browseArt .fxContent {
+  grid-template-columns: minmax(0, 50%) minmax(0, 1fr);
+}
+#fxGallery {
+  gap: 13px;
+  padding: 18px 16px 12px 20px;
+}
+#fxCards {
+  gap: 11px;
+  padding-right: 8px;
+  scrollbar-gutter: auto;
+}
+#fxCards .artPick {
+  background: #12151c;
+  border: 1px solid var(--inputline);
+  color: #e3e8ee;
+  padding: 10px 10px 7px;
+  gap: 7px;
+  border-radius: 8px;
+}
+#fxCards .artPick span {
+  font-weight: 450;
+  color: inherit;
+  text-align: left;
+  margin-inline: 4px 24px;
+  font-size: 12px;
+}
+#fxCards .artStar {
+  bottom: 4px;
+  right: 6px;
+  color: #acb7c7;
+}
+#fxCards .artStar svg {
+  width: 15px;
+  height: 15px;
+}
+#fxCards .artPick[aria-pressed='true'] {
+  border-color: #68dbb6;
+  background: #192d2d;
+  box-shadow: inset 0 0 0 1px #68dbb6;
+  color: #8af4d3;
+}
+:root[data-style='day'] #fxCards .artPick[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--mint);
+  border-color: white;
+}
+.artFilters {
+  gap: 8px;
+}
+.artFilters input,
+.artFilters select {
+  font-size: 13px;
+}
+.artStatus {
+  gap: 15px;
+  color: var(--label);
+}
+.fxFooter {
+  padding-inline: 24px;
+}
+.fxFooter button:not(.link) {
+  min-height: 35px;
+  min-width: 80px;
+}
+#fxScope {
+  min-width: 150px;
+  height: 35px;
+  font-size: 13px;
+}
+.fxView {
+  padding: 19px 23px;
+}
+#fxPreview {
+  max-height: 100%;
+  max-width: 100%;
+}
+#fxCompare {
+  padding-inline: 13px;
+}
+#fxTime {
+  margin: 0 6px;
+}
+#fxClock {
+  font: 500 13px/1.25 var(--digit);
+}
+
+#importLrc {
+  background: var(--tint);
+  color: var(--mint);
+  border: 1px solid var(--mintedge);
+  font-weight: 560;
+  min-height: 31px;
+  padding-inline: 11px;
+}
+#lyricTools {
+  gap: 7px;
+}
+#lyricTools button {
+  font-size: 13px;
+  color: var(--normal);
+  gap: 5px;
+  min-height: 35px;
+  background: var(--btn);
+  --icon-color: var(--mint);
+}
+#lyricTools #lyricLibrary {
+  --icon-color: var(--purple);
+}
+#lyricTools #lyricArt {
+  --icon-color: var(--gold);
+}
+#fxDialog .fxView {
+  background: var(--workspace);
+}
+#fxDialog .fxScreen {
+  background: var(--work);
+}
+#fxPlay {
+  --icon-size: 16px;
+  --icon-color: var(--mint);
+}
+#fxCompare[aria-pressed='true'] {
+  background: var(--captionLit);
+  color: var(--captionInk);
+}
+#fxCards .artStar {
+  --icon-size: 15px;
+}
+#fxCards .artStar:hover,
+#fxCards .artStar[aria-pressed='true'] {
+  color: #ffcf80;
+}
+#fxCards .artPick:hover {
+  border-color: #8ea5b7;
+}
+#fxCards .artPick {
+  overflow: hidden;
+}
+#fxDialog.browseArt #fxCards {
+  padding-bottom: 0;
+}
+#fxDialog.browseArt #fxCards .artPick {
+  min-height: 97px;
+}
+@media (max-width: 1200px) {
+  #fxTabs {
+    gap: 2px;
+    margin-right: 1px;
+  }
+  #fxTabs button {
+    padding-inline: 2px;
+    font-size: 12px;
+  }
+  .artFilters {
+    margin-right: 0;
+    gap: 6px;
+  }
+  .artStatus {
+    gap: 6px;
+  }
+  #fxTuning {
+    padding-inline: 12px 8px;
+  }
+}
+@media (max-height: 755px) {
+  .fxHeader {
+    min-height: 51px;
+  }
+  .fxFooter {
+    padding-block: 10px;
+  }
 }
