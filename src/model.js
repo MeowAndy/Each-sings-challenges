@@ -24,6 +24,11 @@ const Model = (() => {
     const k = edge / Math.min(w, h);
     return [w, h].map((x) => Math.round((x * k) / 2) * 2);
   };
+  const nameSegments = new Intl.Segmenter('zh', { granularity: 'grapheme' });
+  function avatarName(filename, index) {
+    const stem = filename.replace(/\.[^.]*$/, '').trim();
+    return stem && Array.from(nameSegments.segment(stem)).length <= 10 ? stem : '头像' + (index + 1);
+  }
   function singer(i, art, name = '歌手 ' + (i + 1)) {
     return {
       name,
@@ -1002,6 +1007,7 @@ const Model = (() => {
   }
   return {
     MAX_PEOPLE,
+    avatarName,
     MAX_LYRIC_TRACKS,
     lyricTracks,
     bandRegion,

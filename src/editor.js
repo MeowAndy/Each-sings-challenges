@@ -109,6 +109,7 @@ async function guard(fn) {
   $('actionDlg').addEventListener('close', scheduleBusy);
   scheduleBusy();
   try {
+    await ProjectFiles.wait();
     await fn();
   } finally {
     clearTimeout(timer);
@@ -132,6 +133,7 @@ function modified(value = true) {
     dirty = value;
     desktop.dirty(value);
   }
+  ProjectFiles.changed(value);
   $('dirty').textContent = dirty ? '•' : '';
 }
 function snapshot(project = Model.copy(p)) {
@@ -193,7 +195,6 @@ async function undo(redo = false) {
         ? await Soundtrack.load(state.bytes, state.project.audioName)
         : null
       : media;
-    if (changeAudio) await desktop.forget();
     dest.push(snapshot());
     src.pop();
     if (changeAudio) {
@@ -225,6 +226,8 @@ function tab(id) {
 }
 function choose(i, c, selectionOnly = false, oneLine = selectionOnly) {
   if (!listFor(i)) return;
+  // Keyboard track navigation must leave the preview's deletion context too.
+  if (document.activeElement === stage) stage.blur();
   editingNode = null;
   ClipSelection.reset();
   Group.focus(i);
@@ -288,7 +291,7 @@ function trackInput(node, fn) {
       remember();
       editingNode = node;
       editingWheel = wheel;
-    }
+    } else modified(); // The same undo step can span an in-flight auto-save.
     editAt = now;
     fn(node.value);
   });
@@ -458,27 +461,47 @@ action('applyCount', async () => {
   $('rosterDlg').close();
   await roster((q) => Model.resize(q, n, $('autoLayout').checked), n > count() ? count() : person);
 });
-action('addMember', () => roster((q) => Model.resize(q, count() + 1, $('autoLayout').checked), count()));
-action('removeMember', async () => {
-  if (who()?.locked || who()?.harmony?.locked) return note('请先解锁这位歌手及其和声轨。');
-  if (!count() || !(await Prompts.confirm({
-    icon: 'trash', danger: true, title: '删除这位歌手？', detail: display(person),
+async function addPortrait(harmony) {
+  if (working) return;
+  const i = harmony ? person : count();
+  await roster((q) => harmony ? Model.addHarmony(q, i) : Model.resize(q, i + 1, $('autoLayout').checked), i, harmony);
+  if (!selection.hidden) focusPortrait();
+}
+async function removePortrait(harmony, fromCanvas = false) {
+  const i = person, singer = who();
+  if (working || !singer || (harmony && !singer.harmony)) return;
+  if (!harmony && singer.locked) return TrackLocks.warning(i);
+  if (singer.harmony?.locked) return TrackLocks.warning(harmonyRow(i));
+  if (!fromCanvas && !(await Prompts.confirm(harmony ? {
+    icon: 'microphone-2', danger: true, title: '移除和声？',
+    message: '将删除这位歌手的和声头像和和声区间，主唱保持不变。', detail: display(i),
+    hint: '可以撤销本次移除。', ok: '移除和声',
+  } : {
+    icon: 'trash', danger: true, title: '删除这位歌手？', detail: display(i),
     message: '将同时删除这位歌手的头像、姓名、和声及亮起区间。',
     hint: '其他歌手和歌词会保留，可以撤销本次删除。', ok: '删除歌手',
   }))) return;
-  await roster((q) => Model.remove(q, person, false), person);
-});
+  if (p.people[i] !== singer || working) return;
+  const name = display(harmony ? harmonyRow(i) : i);
+  await roster((q) => {
+    if (harmony) q.people[i].harmony = null;
+    else Model.remove(q, i, false);
+  }, i);
+  if (fromCanvas) {
+    // Don't implicitly select the next singer for a second deletion.
+    stage.blur();
+    selectedLayer = null;
+    showSelection();
+    const undoKey = Shortcuts.label('undo').split(' / ')[0];
+    const target = (harmony ? '和声' : '歌手') + '「' + name + '」' + (!harmony && singer.harmony ? '、所属和声' : '');
+    note('已删除' + target + '及对应轨道。' + (undoKey ? '按 ' + undoKey + ' 撤销' : '可撤销'));
+  }
+}
+action('addMember', () => addPortrait(false));
+action('removeMember', () => removePortrait(false));
 action('arrange', () => roster((q) => Model.arrange(q), person));
-action('addHarmony', () => roster((q) => Model.addHarmony(q, person), person, true));
-action('removeHarmony', async () => {
-  if (who()?.harmony?.locked) return TrackLocks.warning(harmonyRow(person));
-  if (await Prompts.confirm({
-    icon: 'microphone-2', danger: true, title: '移除和声？',
-    message: '将删除这位歌手的和声头像和和声区间，主唱保持不变。', detail: display(person),
-    hint: '可以撤销本次移除。', ok: '移除和声',
-  }))
-    return roster((q) => (q.people[person].harmony = null), person);
-});
+action('addHarmony', () => addPortrait(true));
+action('removeHarmony', () => removePortrait(true));
 action('selectHarmony', () => selectRow(harmonyRow(person)));
 action('harmonyArt', () => pickImage('harmony'));
 trackInput($('harmonyName'), (v) => {
@@ -1633,7 +1656,15 @@ function hit(e) {
     ? lyricIndex : boxes.lyrics.findLastIndex(underPointer);
   if (track >= 0) return { type: 'lyric', track, box: boxes.lyrics[track] };
   for (const type of ['names', 'harmonies', 'avatars']) {
-    const i = boxes[type].findLastIndex(inside);
+    // A harmony's transparent square corners can overlap the main portrait.
+    const i = boxes[type].findLastIndex((box, index) => {
+      if (!inside(box)) return false;
+      const singer = p.people[index];
+      if (type === 'names') return !!singer.name && !!singer.nameOpacity;
+      const portrait = type === 'harmonies' ? singer.harmony : singer;
+      const r = box.w / 2;
+      return !!portrait.opacity && (x - box.x - r) ** 2 + (y - box.y - r) ** 2 <= r ** 2;
+    });
     if (i >= 0) return { type, i, box: boxes[type][i] };
   }
   if (inside(boxes.band) && p.band.opacity) return { type: 'band', box: boxes.band };
@@ -1704,6 +1735,14 @@ function outline(item, hi = $('highlight')) {
   });
 }
 const stage = $('stage');
+// A highlighted track alone is never permission to delete its owner. Keep
+// the actual object so undo, reopening and row reindexing cannot retarget it.
+let canvasPortrait = null;
+function focusPortrait() {
+  stage.focus({ preventScroll: true });
+  canvasPortrait = rowInfo(row);
+}
+stage.onblur = () => { canvasPortrait = null; };
 const selection = $('selection');
 for (const handle of $$('#selection [data-corner]')) {
   handle.title = '拖动拉伸，按住 Shift 保持比例。底层横跨全宽时只调整高度。';
@@ -1772,6 +1811,9 @@ stage.onpointerdown = selection.onpointerdown = (e) => {
   const fromFrame = e.currentTarget === selection;
   if (fromFrame && (e.target !== selection || selectedLayer !== 'lyric')) return;
   if (e.button !== 0 || working || focusItem || drag) return;
+  // Finish an inspector time edit before switching its row and fields.
+  document.activeElement?.blur();
+  canvasPortrait = null;
   pause();
   if (Model.coverAt(p, t)) return openCovers();
   // The entire selection moves the selected track, even between cues or
@@ -1784,7 +1826,12 @@ stage.onpointerdown = selection.onpointerdown = (e) => {
     showSelection();
     return;
   }
-  if (item.i !== undefined) selectRow(item.type === 'harmonies' ? harmonyRow(item.i) : item.i);
+  if (item.type === 'avatars' || item.type === 'harmonies') {
+    Group.reset();
+    choose(item.type === 'harmonies' ? harmonyRow(item.i) : item.i, null);
+    revealRow(row);
+    focusPortrait();
+  } else if (item.type === 'names') selectRow(item.i);
   else if (item.type === 'lyric') {
     const id = count() + item.track;
     if (locked(id) && active(id)?.layout) return TrackLocks.warning(id);
@@ -1987,12 +2034,13 @@ $('img').onchange = async (e) =>
         for (const [i, file] of files.entries())
           Object.assign(q.people[n === 'multi' ? i : n], {
             art: await imageSource(file, false),
+            ...(n === 'multi' ? { name: Model.avatarName(file.name, i) } : {}),
             zoom: 100,
             panX: 0,
             panY: 0,
           });
       await updateArt(q);
-      note(n === 'multi' ? '已从上排第一位起按顺序替换 ' + files.length + ' 张头像' : '图片已替换');
+      note(n === 'multi' ? '已更新 ' + files.length + ' 位歌手的头像和姓名，可撤销。' : '图片已替换');
     } catch (err) {
       fail(err);
     }
@@ -2072,53 +2120,65 @@ async function replaceProject(q, data, sound, changed = false, preserveHistory =
   modified(changed);
   refreshAll();
 }
-const discard = (action) => !dirty || Prompts.confirm({
-  icon: 'device-floppy', danger: true, title: '放弃未保存的修改？',
-  message: action + '后，当前工程中未保存的修改将会丢失。', detail: p.title || '未命名工程',
-  hint: '要保留这些修改，请先取消并保存工程。', ok: '放弃并继续',
-});
+async function canSwitchProject(action) {
+  pause();
+  Timing.finish();
+  if (!dirty) return true;
+  const answer = await Prompts.ask({
+    kind: 'switch', icon: 'device-floppy', danger: true, title: '放弃未保存的修改？',
+    message: action + '前，可以先保存当前工程。选择放弃会丢失上次保存后的修改。',
+    detail: p.title || '未命名工程', ok: '放弃并继续', extra: '保存并继续',
+  });
+  if (answer === 2) return !!(await save(false, false)) && !dirty;
+  return answer === 1;
+}
+async function chooseNewFile(q, audio = null) {
+  const dest = await desktop.save({ project: Model.portable(q), audio, as: true, create: true, template: false });
+  if (dest) q.title = dest.split(/[\\/]/).pop().replace(/\.escproj$/i, '').slice(0, 70);
+  return dest;
+}
 action('new', async () => {
-  if (!(await discard('新建工程'))) return;
-  const q = Model.create();
-  await Stage.prepare(q);
-  await desktop.forget();
-  await replaceProject(q, null, null);
-  note('已新建工程，导入音频后即可开始标记。');
+  if (await canSwitchProject('新建工程')) ProjectFiles.showStart(false);
 });
 action('load', async () => {
   pause();
+  Timing.finish();
   const file = await desktop.audio();
   if (!file) return;
-  if (
-    (allRows().some((i) => listFor(i).length) || media) &&
-    !(await Prompts.confirm({
+  let separate = false;
+  if (allRows().some((i) => listFor(i).length) || media) {
+    const answer = await Prompts.ask({
       kind: 'audio', icon: 'music-plus', title: '导入新歌曲？', detail: file.name,
-      message: '将保留画面、头像和姓名，清空歌词和亮起区间。\n视频总时长会自动匹配新歌曲。',
-      hint: allRows().some(locked) ? '换歌会同时清空已锁定的轨道并解除锁定，可撤销。'
-        : '导入后可以撤销，已保存的原工程不会被覆盖。', ok: '导入歌曲',
-    }))
-  )
-    return;
-  const next = await Soundtrack.load(file.bytes, file.name);
-  if (next.duration < 0.1 || next.duration > 86400) {
-    next.dispose();
-    throw Error('请选择 0.1 秒至 24 小时的音频。');
+      message: '保留画面、头像和姓名，清空歌词和亮起区间。视频时长会跟随新歌曲。' +
+        (allRows().some(locked) ? '已锁定的轨道也会清空并解锁。' : ''),
+      hint: '导入后可撤销。保存或自动保存会更新当前文件，要保留原文件请选择“另存为新工程”。',
+      ok: '导入歌曲', extra: '另存为新工程',
+    });
+    if (!answer) return;
+    separate = answer === 2;
   }
-  const q = Model.copy(p);
-  q.title = file.name.replace(/\.[^.]+$/, '').slice(0, 70);
-  q.duration = round(next.duration);
-  q.audioName = file.name;
-  for (const { style } of Model.lyricTracks(q)) style.fx ??= Model.lyricEffects({});
-  Model.clearTiming(q);
-  await desktop.forget();
-  remember();
-  await replaceProject(q, file.bytes, next, true, true);
-  note('已导入歌曲，时长 ' + fmt(q.duration, 2));
+  const next = await Soundtrack.load(file.bytes, file.name);
+  try {
+    if (next.duration < 0.1 || next.duration > 86400) throw Error('请选择 0.1 秒至 24 小时的音频。');
+    const q = Model.copy(p);
+    if (separate) q.title = file.name.replace(/\.[^.]+$/, '').slice(0, 70);
+    q.duration = round(next.duration);
+    q.audioName = file.name;
+    for (const { style } of Model.lyricTracks(q)) style.fx ??= Model.lyricEffects({});
+    Model.clearTiming(q);
+    const dest = separate ? await chooseNewFile(q, file.bytes) : null;
+    if (separate && !dest) return;
+    remember();
+    await replaceProject(q, file.bytes, next, !separate, true);
+    if (dest) ProjectFiles.attach(dest, '工程已创建');
+    note('已导入歌曲，时长 ' + fmt(q.duration, 2));
+  } finally {
+    if (media !== next) next.dispose();
+  }
 });
-action('open', async () => {
-  pause();
-  if (!(await discard('打开其他工程'))) return;
-  const file = await desktop.open();
+async function openProject(queued = false) {
+  if (!(await canSwitchProject('打开其他工程'))) return;
+  const file = await desktop.open(queued);
   if (!file) return;
   const q = Model.parse(file.project);
   if (file.template) {
@@ -2128,21 +2188,38 @@ action('open', async () => {
     q.title = '新建工程';
   }
   if (Boolean(q.audioName) !== Boolean(file.audio?.length)) throw Error('工程音频不完整。');
-  await Stage.prepare(q);
-  const missingFonts = await FontLibrary.restore(q);
-  const sound = file.audio?.length ? await Soundtrack.load(file.audio, q.audioName) : null;
-  await desktop.accept();
-  await replaceProject(q, file.audio, sound, file.template);
+  let sound, missingFonts;
+  try {
+    await Stage.prepare(q);
+    missingFonts = await FontLibrary.restore(q);
+    sound = file.audio?.length ? await Soundtrack.load(file.audio, q.audioName) : null;
+    // Templates are read-only sources for a separate project.
+    const dest = file.template ? await chooseNewFile(q) : await desktop.accept();
+    if (!dest) return;
+    await replaceProject(q, file.audio, sound);
+    ProjectFiles.attach(dest, file.template ? '工程已创建' : '工程已打开');
+  } finally {
+    if (p !== q) {
+      sound?.dispose();
+      await Stage.prepare(p);
+      paint(true);
+    }
+  }
+  $('projectStart').close();
   note(
     missingFonts.length
       ? '有缺失字体，暂用备用字形。请在字体库下载或导入：' + missingFonts.join('、')
       : file.template
-        ? '已套用排版模板，请导入新歌曲。'
+        ? '已从模板新建工程，请导入新歌曲。'
         : '工程已打开'
   );
-});
+}
+action('open', () => openProject());
 async function save(as, template) {
   pause();
+  await ProjectFiles.wait();
+  Timing.finish();
+  const version = ProjectFiles.revision();
   const q = Model.copy(p);
   if (template) {
     q.audioName = '';
@@ -2157,11 +2234,16 @@ async function save(as, template) {
     template,
   });
   if (file) {
-    if (!template) modified(false);
+    if (!template) ProjectFiles.saved(file, version, false);
     note((template ? '模板已保存，未包含音频与时间轴。' : '工程已保存。') + file);
   }
+  return file;
 }
 desktop.onQuestion(async (options) => {
+  if (options.kind === 'exit') {
+    await ProjectFiles.wait();
+    if (!dirty) return 2;
+  }
   const canSave = options.kind === 'exit' && !working && !drag && !focusItem && !hasDialog();
   if (canSave) pause();
   const answer = await Prompts.ask(canSave ? { ...options, extra: '保存并退出' } : options);
@@ -2353,8 +2435,15 @@ action('render', async () => {
 });
 Shortcuts.init({
   cancelInputUndo: Timing.cancelInputUndo,
-  blocked: () => working || !ready || !!focusItem || !!drag || TrackHeights.busy(),
+  blocked: () => working || !ready || $('timeline').inert || !!focusItem || !!drag || TrackHeights.busy(),
   run(id) {
+    if (id === 'drop' && document.activeElement === stage && selectedLayer !== 'lyric' && !ClipSelection.enabled()) {
+      if (canvasPortrait && canvasPortrait === rowInfo(row) && !selection.hidden &&
+          selectedLayer === (isHarmony(row) ? 'harmonies' : 'avatars')) {
+        return removePortrait(isHarmony(row), true).catch(fail);
+      }
+      return;
+    }
     if (id === 'lyrics') return selectRow(lyricRow());
     if (id === 'previous' || id === 'next') {
       const order = allRows();
@@ -2400,6 +2489,8 @@ new ResizeObserver(() => {
   ready = true;
   tab('people');
   refreshAll();
+  await ProjectFiles.init();
+  for (const panel of $$('body > [inert]')) panel.inert = false;
   if (!checkingVersion && !lastVersionCheck) scheduleVersionCheck(1400);
 })().catch(fail);
 
@@ -2431,7 +2522,7 @@ function checkStatus(state, message, route = '') {
 }
 async function waitForUpdateDialog() {
   if ($('guide').open) $('guide').close();
-  while (!ready || hasDialog() || working || drag || focusItem)
+  while (!ready || document.querySelector('dialog[open]:not(#projectStart)') || working || drag || focusItem)
     await new Promise((resolve) => setTimeout(resolve, 500));
 }
 async function showCheckResult() {

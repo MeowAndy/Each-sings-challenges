@@ -24,7 +24,7 @@ const Prompts = (() => {
     get('actionExtra').hidden = !extra;
     // A safe save is the prominent exit choice. Destructive operations only
     // receive the accent when they are the sole alternative to cancellation.
-    const save = kind === 'exit' && !!extra;
+    const save = (kind === 'exit' || kind === 'switch') && !!extra;
     get('actionOk').className = save ? 'danger' : 'primary';
     get('actionExtra').className = save ? 'primary' : '';
     if (save) get('actionOk').after(get('actionExtra'));

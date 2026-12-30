@@ -33,10 +33,12 @@
     <script defer src="caption-tools.js"></script>
     <script defer src="clip-selection.js"></script>
     <script defer src="track-locks.js"></script>
+    <link rel="stylesheet" href="project-files.css" />
+    <script defer src="project-files.js"></script>
     <script defer src="editor.js"></script>
   </head>
   <body>
-    <header>
+    <header inert>
       <div class="brand">
         <img class="productIcon" src="icon.png" alt="" />
         各唱各挑战
@@ -70,11 +72,12 @@
         <i data-icon="pencil"></i>
       </label>
       <button id="theme" aria-label="切换到浅色界面" title="切换到浅色界面" data-icon="sun"></button>
+      <button id="settings" data-icon="adjustments-horizontal" title="设置自动保存间隔">设置</button>
       <button id="help" data-icon="help-circle">帮助</button>
       <div class="rule"></div>
       <button id="export" class="primary" data-icon="upload">导出视频</button>
     </header>
-    <main>
+    <main inert>
       <aside class="left">
         <div class="row">
           <h2>音频素材</h2>
@@ -155,7 +158,7 @@
           ><button id="enlarge" data-icon="arrows-maximize" title="放大预览 (F)">放大预览</button>
         </div>
         <div id="screen">
-          <canvas id="stage"></canvas>
+          <canvas id="stage" tabindex="-1" aria-label="视频预览画布"></canvas>
           <div id="highlight" hidden></div>
           <div id="selection" hidden>
             <b data-corner="nw"></b><b data-corner="ne"></b><b data-corner="se"></b><b data-corner="sw"></b>
@@ -183,7 +186,7 @@
           <div id="members"></div>
           <div id="noPeople" hidden>
             <b>还没有歌手</b>
-            <span>每张头像对应一位歌手</span>
+            <span>文件名用作姓名，超过 10 字按顺序编号</span>
             <button id="importFaces" data-icon="photo">批量导入头像</button>
           </div>
           <div id="personPanel">
@@ -221,7 +224,7 @@
               <button id="nameBatch">姓名样式应用到所有人</button>
             </details>
             <div class="pair">
-              <button id="multi" data-icon="replace">批量换头像</button
+              <button id="multi" data-icon="replace" title="按顺序替换头像和姓名。文件名超过 10 字时使用头像1、头像2等编号">批量换头像</button
               ><button id="defaultArt" data-icon="restore">恢复插画</button>
             </div>
           </div>
@@ -319,8 +322,8 @@
         </section>
       </aside>
     </main>
-    <div id="resize" title="拖动调整整个时间轴高度，双击恢复所有轨道的默认高度"></div>
-    <section id="timeline">
+    <div id="resize" inert title="拖动调整整个时间轴高度，双击恢复所有轨道的默认高度"></div>
+    <section id="timeline" inert>
       <div id="transport">
         <button id="home" class="icon" aria-label="回到开头" title="回到开头 (Home)">
           <svg viewBox="0 0 24 24"><path d="M5 5v14M19 5 8 12l11 7z" /></svg>
@@ -823,6 +826,7 @@
         <small id="checkPath">GitHub 直连失败后先试 GitHub 官方 API，再尝试第三方公共加速线路。</small>
       </section>
       <h2>界面与工程</h2>
+      <p>启动时输入工程名，点“新建并保存”选择位置，或直接打开已有工程。双击 .escproj 也可以打开。如果软件已经启动，会在当前窗口切换，有未保存的修改时会先询问。</p>
       <p>
         右上角的太阳或月亮按钮可以切换浅色和深色界面。软件会在本机记住选择，成片不受影响。左上角“文件”可新建、打开、另存为或存为模板。时间框可直接输入秒数或分秒，例如
         72.125 和 01:12.125 表示同一时刻。
@@ -836,18 +840,22 @@
         在起止时间、总时长或播放时间上滚动，每格 0.1 秒。按住 Shift 每格 1 秒，Alt 每格 0.01 秒。已有区间和右键选区会实时更新。Esc 取消本次调整，Ctrl+Z 一次撤销。空白处可预览时间范围，按回车添加歌词或亮起区间。
       </p>
       <p>
-        在时间轴左侧拖动每行下边缘，或把鼠标放在行名上按 Alt 滚轮，单独调整轨道高度。按住 Shift 拖动歌手或和声可统一调整。
+        歌手、和声和歌词轨默认高 28 像素。在时间轴左侧拖动每行下边缘，或把鼠标放在行名上按 Alt 滚轮，单独调整轨道高度。按住 Shift 拖动歌手或和声可统一调整。
         双击分隔线恢复本行高度，双击时间轴上方的横条恢复全部高度。
       </p>
       <h2>从一首歌开始</h2>
       <p>
-        启动和新建工程时，画布只显示一条半透明的歌词白底。导入音频后，时间轴自动匹配歌曲时长。可在“人物”里批量导入头像，或设置 0–100 人。打开“姓名样式与位置”，在“姓名字体”下拉菜单顶部点“浏览姓名字体库”。
+        新建工程的画布只显示一条半透明的歌词白底。导入音频后，时间轴自动匹配歌曲时长。可在“人物”里批量导入头像，或设置 0–100 人。打开“姓名样式与位置”，在“姓名字体”下拉菜单顶部点“浏览姓名字体库”。
       </p>
+      <p>批量导入或批量换头像时，文件名去掉扩展名后作为姓名。超过 10 个字时，按歌手位置编号，例如第 3 位叫“头像3”。单独替换头像会保留原名。</p>
       <p>
         到“画面”添加背景。新工程的歌词白底默认横跨全宽，不透明度为 40%。在“歌词底层”可调节或关闭白底，也可以点“用图片”。拖动白底上下移动，拖角改变高度。取消勾选“横跨全宽”后可自由调宽和左右移动。已保存的工程保留原设置。
       </p>
       <p>
         在预览中单独拖动头像、姓名或歌词，绿色边框标记人物，金色边框标记歌词。“自动排列”只重排人物，“恢复布局”同时重置各轨歌词位置和白底。
+      </p>
+      <p>
+        在预览里点选头像，按 Delete 或 Backspace 可直接删除。选主唱会连同姓名、和声及对应轨道一起删除，选和声小头像只删除和声及其轨道。轨道已锁定时需先解锁。按 Ctrl+Z 可一次恢复。
       </p>
       <h2>画出谁在唱</h2>
       <p>
@@ -922,6 +930,8 @@
         × 1080 或 3840 × 2160。长视频使用高帧率、8K 或卡拉 OK 扫色时，请为临时画面预留充足空间。
       </p>
       <h2>保存与复用</h2>
+      <p>右上角“设置”可调整自动保存间隔（1–1440 分钟），默认 15 分钟。只有发生修改才会写入当前工程。每次成功后会短暂提示“已自动保存”。鼠标停在“保存”上可查看文件位置和保存状态。要保留原版，请先另存为。</p>
+      <p>换歌可选择“另存为新工程”来保留原文件。打开模板时，请为新工程选择保存位置，之后的编辑不会改动模板。</p>
       <p>
         工程包含图片、音频和时间轴。模板保留排版、背景、头像和姓名，清空音频、歌词和亮起区间。视频长度可手动调整，超出音频的部分静音。项目和音频只在本机处理。
       </p>
@@ -930,6 +940,49 @@
         左上角“快捷键”可查询、修改及恢复按键。默认 Ctrl+Z 撤销，包括替换音频，Ctrl+Y
         重做。打开工程或新建后清空历史。
       </p>
+    </dialog>
+    <dialog id="projectStart" aria-labelledby="startTitle">
+      <form id="startForm">
+        <div class="row">
+          <h1 id="startTitle" data-icon="file-plus">新建工程</h1>
+          <button type="button" id="cancelStart" data-icon="x" aria-label="取消新建" hidden></button>
+        </div>
+        <label for="startName">工程名称</label>
+        <input id="startName" maxlength="70" autocomplete="off" placeholder="输入工程名称" autofocus />
+        <small id="startTip">下一步选择 .escproj 工程文件的保存位置。</small>
+        <div class="actionButtons">
+          <button type="button" id="startOpen" data-icon="folder-open">打开工程或模板</button>
+          <button type="submit" id="startCreate" data-icon="file-plus" class="primary">新建并保存</button>
+        </div>
+        <div class="startFooter">
+          <span id="startInterval" data-icon="clock"></span>
+          <button type="button" id="startSettings" class="link">设置</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="settingsDlg" aria-labelledby="settingsTitle">
+      <form id="settingsForm" novalidate>
+        <div class="row">
+          <h1 id="settingsTitle" data-icon="adjustments-horizontal">设置</h1>
+          <button type="button" data-icon="x" aria-label="关闭设置" data-close></button>
+        </div>
+        <div class="row saveToggle">
+          <label for="autoEnabled">自动保存工程</label>
+          <input id="autoEnabled" role="switch" type="checkbox" />
+        </div>
+        <div class="row saveInterval">
+          <label for="autoMinutes">保存间隔</label>
+          <input type="number" id="autoMinutes" aria-describedby="intervalTip" min="1" max="1440" step="1" required />
+          <span>分钟</span>
+        </div>
+        <small id="intervalTip">仅在有修改时写入当前工程。要保留原版，请先另存为。</small>
+        <small id="saveStatus" role="status"></small>
+        <div class="actionButtons">
+          <button type="button" id="defaultInterval" class="link">恢复默认</button>
+          <button type="button" data-close>取消</button>
+          <button id="applySettings" type="submit" class="primary">保存设置</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="actionDlg" aria-labelledby="actionTitle" aria-describedby="actionMessage actionDetail actionHint">
       <form method="dialog">

@@ -139,7 +139,17 @@ async function run(reopen) {
         if (box('#projectText').x < box('nav').right || box('#projectText').right > box('#theme').x)
           issues.push('title');
         if (box('#split').bottom > box('.left').bottom + 1) issues.push('split');
-        if (box('#lane7').bottom > box('#scroll').bottom + 1) issues.push('last track');
+        // Fixed 28px rows must stay usable on compact displays. Allow
+        // scrolling there without sacrificing the preview to fit all eight.
+        if (box('#lane7').height !== 28) issues.push('track height');
+        if (box('#lane7').bottom > box('#scroll').bottom + 1) {
+          if (innerHeight >= 768) issues.push('last track');
+          const sc = document.querySelector('#scroll');
+          sc.scrollTop = sc.scrollHeight;
+          if (box('#lane7').bottom > box('#scroll').bottom + 1 || box('#lane7').top < box('#lane8').bottom - 1)
+            issues.push('last track unreachable');
+          sc.scrollTop = 0;
+        }
         if (box('#head7').y !== box('#lane7').y) issues.push('sync');
         if (box('#avatar').bottom > box('.right').bottom) issues.push('inspector');
         if (box('#stage').height < 200 || box('#stage').right > box('#screen').right) issues.push('preview');

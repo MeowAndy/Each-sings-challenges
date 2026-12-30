@@ -98,6 +98,24 @@ if (directory(tmp)) {
     }));
     cleanWindowTests(path.join(tracks, 'temp'));
   }
+  const projects = path.join(tmp, 'project-validation');
+  if (directory(projects)) {
+    clean(projects, /^proof$/, deliveredCopies(path.join(projects, 'proof'), {
+      'project-start': '启动新建工程',
+      'auto-settings': '自动保存设置',
+      autosaved: '已自动保存',
+      'portrait-delete': '画面删除头像',
+      'harmony-delete': '画面删除和声',
+      'batch-portraits': '批量头像命名',
+      'track-defaults': '默认轨道高度',
+      'blank-start': '浅色主界面',
+      'prompt-import': '导入新歌曲',
+      'prompt-night': '导入新歌曲-深色',
+      'prompt-exit': '退出确认',
+      'lyric-move': '歌词整体移动',
+    }));
+    cleanWindowTests(path.join(projects, 'temp'));
+  }
 }
 cleanWindowTests(os.tmpdir());
 console.log(dryRun ? '待清理' : '已清理', count, '张测试截图，共', bytes, '字节');

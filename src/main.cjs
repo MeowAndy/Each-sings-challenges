@@ -24,6 +24,25 @@ let win,
   lastOutput = null;
 const preview = app.isPackaged && app.getVersion().includes('-preview.');
 const title = preview ? '各唱各挑战 试用版' : '各唱各挑战';
+// Chromium can reorder the second process's arguments. Forward the original
+// absolute path and let the renderer pull it when the editor is ready.
+const launchQueue = [];
+const projectArg = process.argv.slice(1).find((arg) => !arg.startsWith('-') && /\.(escproj|esctpl)$/i.test(arg));
+const launchFile = projectArg ? path.resolve(projectArg) : null;
+if (launchFile) launchQueue.push(launchFile);
+const primary = app.requestSingleInstanceLock({ file: launchFile });
+if (!primary) app.quit();
+app.on('second-instance', (_event, _args, _cwd, data) => {
+  const file = data?.file;
+  if (typeof file === 'string' && path.isAbsolute(file) && /\.(escproj|esctpl)$/i.test(file)) {
+    launchQueue.push(file);
+  }
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  if (launchQueue.length) win.webContents.send('projectQueued');
+});
 // Desktop operations (exit, overwrite and opening GeZi) use the same styled
 // questions as the editor. Only a reply from our main frame can complete one.
 const questions = new Map();
@@ -104,7 +123,7 @@ function create() {
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 app.setAppUserModelId('io.github.meowandy.eachsingschallenges' + (preview ? '.preview' : ''));
-app.whenReady().then(create);
+if (primary) app.whenReady().then(create);
 app.on('window-all-closed', () => app.quit());
 function handle(name, fn) {
   ipcMain.handle(name, async (e, ...args) => {
@@ -131,7 +150,7 @@ handle('dirty', (flag) => {
   dirty = !!flag;
 });
 handle('forget', () => {
-  currentPath = null;
+  currentPath = pendingPath = savedStamp = null;
 });
 handle('audio', async () => {
   const r = await dialog.showOpenDialog(win, {
@@ -144,21 +163,51 @@ handle('audio', async () => {
   if ((await fs.stat(f)).size > 128 * 1024 * 1024) throw Error('音频超过 128 MB，请使用压缩音频。');
   return { name: path.basename(f), bytes: await fs.readFile(f) };
 });
-let pendingPath = null;
-handle('open', async () => {
-  const r = await dialog.showOpenDialog(win, {
-    title: '打开工程或模板',
-    properties: ['openFile'],
-    filters: [{ name: '各唱各挑战工程与模板', extensions: ['escproj', 'esctpl'] }],
-  });
-  if (r.canceled) return null;
-  const file = await readProject(r.filePaths[0]);
-  pendingPath = file.template ? null : r.filePaths[0];
+let pendingPath = null, queuedPath = null, savedStamp = null;
+async function stamp(file) {
+  const stat = await fs.stat(file, { bigint: true });
+  return [stat.ino, stat.size, stat.mtimeNs].join(':');
+}
+handle('nextProject', () => {
+  queuedPath = launchQueue.shift() || null;
+  return queuedPath;
+});
+handle('open', async (queued = false) => {
+  pendingPath = null;
+  let source;
+  if (queued) {
+    source = queuedPath;
+    queuedPath = null;
+    if (!source) return null;
+  } else {
+    const r = await dialog.showOpenDialog(win, {
+      title: '打开工程或模板',
+      properties: ['openFile'],
+      filters: [{ name: '各唱各挑战工程与模板', extensions: ['escproj', 'esctpl'] }],
+    });
+    if (r.canceled) return null;
+    source = r.filePaths[0];
+  }
+  let original, file;
+  try {
+    original = await stamp(source);
+    file = await readProject(source);
+  } catch (err) {
+    if (err.code === 'ENOENT') throw Error('找不到工程文件，请检查文件是否已被移动或删除。\n' + source);
+    if (['EPERM', 'EACCES', 'EBUSY'].includes(err.code))
+      throw Error('无法读取工程文件，请检查访问权限或关闭占用文件的程序。\n' + source);
+    throw err;
+  }
+  if (file.template !== (path.extname(source).toLowerCase() === '.esctpl'))
+    throw Error('文件类型和扩展名不匹配，请检查工程或模板的名称。');
+  pendingPath = file.template ? null : { path: source, stamp: original };
   return file;
 });
 handle('accept', () => {
-  currentPath = pendingPath;
+  currentPath = pendingPath?.path || null;
+  savedStamp = pendingPath?.stamp || null;
   pendingPath = null;
+  return currentPath;
 });
 function safeName(str) {
   return (
@@ -190,18 +239,39 @@ async function savePath(base, ext, desc) {
   }
   return f;
 }
-handle('save', async ({ project, audio, as, template }) => {
-  const dest =
-    !template && !as && currentPath
-      ? currentPath
-      : await savePath(
-          safeName(project.title),
-          template ? 'esctpl' : 'escproj',
-          template ? '保存排版模板' : '保存演唱工程'
-        );
+handle('save', async ({ project, audio, as, template, create, automatic }) => {
+  if (automatic && (!currentPath || template || as || create || job || closing)) return null;
+  const prior = !create && !template && !as ? currentPath : null;
+  const expected = savedStamp;
+  const unchanged = async () => expected && (await stamp(prior).catch(() => null)) === expected;
+  const conflict = '工程文件已在外部更改或移动，请检查后用“另存为”保存。';
+  let dest = prior;
+  if (prior && !(await unchanged())) {
+    if (automatic) throw Error(conflict);
+    const answer = await askEditor({
+      icon: 'device-floppy', title: '另存一份工程？', detail: prior,
+      message: '原文件已被更改或移动。请选择新的保存位置，避免覆盖其他修改。', ok: '另存为',
+    });
+    if (answer !== 1) return null;
+    dest = null;
+  }
+  const replacing = !!dest;
+  if (!dest) dest = await savePath(
+    safeName(project.title) + (prior ? ' 副本' : ''),
+    template ? 'esctpl' : 'escproj',
+    template ? '保存排版模板' : create ? '新建工程 · 选择保存位置' : '保存演唱工程'
+  );
   if (!dest) return null;
-  await writeProject(dest, { project, audio, template });
-  if (!template) currentPath = dest;
+  if (create) project.title = path.parse(dest).name.slice(0, 70);
+  // A large project can take seconds to flush to disk. Check again just
+  // before the atomic rename in case another app wrote the original meanwhile.
+  await writeProject(dest, { project, audio, template }, async () => {
+    if (replacing && !(await unchanged())) throw Error(conflict);
+  });
+  if (!template) {
+    currentPath = dest;
+    savedStamp = await stamp(dest).catch(() => null);
+  }
   return dest;
 });
 async function cleanup(j) {

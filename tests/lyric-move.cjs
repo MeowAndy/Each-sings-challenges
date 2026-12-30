@@ -169,6 +169,7 @@ runExample(async ({ page, app, dir, history, idle, shot }) => {
   // usable center at this zoom if any single-cue handles capture the pointer.
   await page.keyboard.press('Control+n');
   await page.click('#actionOk');
+  await page.waitForFunction(() => !working && !$('projectStart').open);
   await idle();
   const lrc = Array.from({ length: 240 }, (_, i) =>
     '[00:' + Math.floor(i / 4) + '.' + String((i % 4) * 25).padStart(2, '0') + ']第' + i + '句'
@@ -255,6 +256,7 @@ runExample(async ({ page, app, dir, history, idle, shot }) => {
   // to check the new cue times and the two silent gaps independently of p.
   await keys('Control+n');
   await page.click('#actionOk');
+  await page.waitForFunction(() => !working && !$('projectStart').open);
   await idle();
   await page.click('[data-tab=scene]');
   await page.fill('#duration', '4');

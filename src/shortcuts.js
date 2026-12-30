@@ -43,7 +43,7 @@
         ['chooseGroup', '多人编辑', 'Ctrl+G'],
         ['chooseClips', '多选片段', 'V'],
         ['split', '在播放头处分割', 'S'],
-        ['drop', '删除选中区间', 'Delete', 'Backspace'],
+        ['drop', '删除选中区间或画面头像', 'Delete', 'Backspace'],
         ['previous', '上一条轨道', 'Alt+ArrowUp'],
         ['next', '下一条轨道', 'Alt+ArrowDown'],
         ['zoomIn', '放大时间轴', '='],
@@ -216,7 +216,8 @@
       for (const c of commands) {
         const el =
           c.id === 'lyrics' ? document.querySelector('[data-tab="lyrics"]') : document.getElementById(c.id);
-        if (el?.matches('button')) el.title = c.name + (label(c.id) ? ' (' + label(c.id) + ')' : '');
+        const title = c.id === 'drop' ? '删除选中区间' : c.name;
+        if (el?.matches('button')) el.title = title + (label(c.id) ? ' (' + label(c.id) + ')' : '');
       }
     }
     function message(text = '点按键框，再按下新组合。按 Esc 取消录入，点 × 清空。', warning = false) {
@@ -401,7 +402,15 @@
           if (!value || reserved.has(value)) return message('该组合不可用，请换一个按键。', true);
           return assign(value);
         }
-        if (blocked() || document.querySelector('dialog[open]')) return;
+        if (blocked()) return;
+        if (document.querySelector('dialog[open]')) {
+          if (e.target.closest?.('#projectStart') && !document.getElementById('startOpen').hidden &&
+              resolve(active, chord(e), e.target.matches('input')) === 'open') {
+            e.preventDefault();
+            document.getElementById('startOpen').click();
+          }
+          return;
+        }
         if (e.target.matches?.('.trackLock') && (e.key === ' ' || e.key === 'Enter')) return;
         if (document.querySelector('select:open')) return;
         const editing = e.target.isContentEditable || e.target.matches?.('input,textarea,select,option');

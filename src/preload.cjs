@@ -21,6 +21,7 @@ for (const name of [
   'forget',
   'audio',
   'open',
+  'nextProject',
   'accept',
   'save',
   'begin',
@@ -30,6 +31,7 @@ for (const name of [
 ]) {
   api[name] = (...args) => ipcRenderer.invoke(name, ...args);
 }
+api.onProjectQueued = (fn) => ipcRenderer.on('projectQueued', () => fn());
 api.onQuestion = (show) => {
   ipcRenderer.on('editorQuestion', async (_event, id, options) => {
     let answer = 0;

@@ -18,7 +18,7 @@ build({
     productName,
     extraMetadata: { name: name + '-preview', productName, version: trial },
     directories: { output: 'tmp/preview-build' },
-    win: { executableName: base.win.executableName + 'Preview' },
+    win: { executableName: base.win.executableName + 'Preview', fileAssociations: null },
     nsis: {
       shortcutName: productName,
       allowToChangeInstallationDirectory: false,

@@ -1,6 +1,6 @@
 {
   "name": "each-sings-challenges",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "private": true,
   "description": "各唱各挑战 · 多人合唱视频编辑器",
   "author": "MeowAndy",
@@ -18,6 +18,8 @@
     "dist:preview": "npm run vendor && node build/preview.cjs",
     "check:workspace": "node tests/workspace.cjs",
     "check:blank": "node tests/blank.cjs",
+    "check:projects": "node tests/project-workflow.cjs",
+    "check:canvas-delete": "node tests/canvas-delete.cjs",
     "check:font-preview": "node tests/font-preview.cjs",
     "check:lyric-selection": "node tests/lyric-selection.cjs",
     "check:lyric-move": "node tests/lyric-move.cjs",
@@ -90,6 +92,18 @@
     "artifactName": "Each-Sings-Challenges-Setup-${version}-${arch}.${ext}",
     "win": {
       "icon": "build/icon.ico",
+      "fileAssociations": [
+        {
+          "ext": "escproj",
+          "name": "EachSingsChallenges.Project",
+          "description": "各唱各挑战工程"
+        },
+        {
+          "ext": "esctpl",
+          "name": "EachSingsChallenges.Template",
+          "description": "各唱各挑战排版模板"
+        }
+      ],
       "target": [
         "nsis"
       ],

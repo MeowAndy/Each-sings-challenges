@@ -2523,7 +2523,7 @@ details[open] summary > [data-icon='chevron-right'] {
   --gutter: 6px;
   --s-gap: 6px;
   --wave: clamp(27px, 3.4vh, 44px);
-  --lane: clamp(21px, 2.92vh, 40px);
+  --lane: 28px;
   --ruler: 31px;
   --panel-radius: 10px;
 }
@@ -2589,7 +2589,6 @@ div.songInfo {
   gap: 14px;
 }
 body.extraLane {
-  --lane: clamp(20px, 2.65vh, 36px);
   --wave: clamp(26px, 3.45vh, 42px);
 }
 body.groupMode .left {
@@ -3996,7 +3995,6 @@ body.largeRoster #people {
     --ruler: 28px;
     --wave: 27px;
     --panel-radius: 8px;
-    --lane: clamp(20px, 2.99vh, 27px);
     --uip: 14px;
     --gutter: 5px;
     --s-gap: 5px;
@@ -4432,7 +4430,6 @@ body.largeRoster #people {
   :root {
     --head: 44px;
     --playbar: 41px;
-    --lane: 20px;
     --gutter: 4px;
   }
   .left {

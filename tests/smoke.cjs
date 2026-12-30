@@ -164,6 +164,7 @@ async function main() {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selections.shift()] });
       dialog.showSaveDialog = async (_parent, options) => {
         const ext = options.filters[0].extensions[0];
+        if (options.title.startsWith('新建工程')) return { canceled: false, filePath: paths.esctpl + '.escproj' };
         if (!paths[ext]) throw Error('Unexpected save format: ' + ext);
         return { canceled: false, filePath: paths[ext] };
       };

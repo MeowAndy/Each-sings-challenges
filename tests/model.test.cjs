@@ -29,6 +29,21 @@ async function workspace(t) {
   return dir;
 }
 
+test('batch portraits use up to ten visible characters and number only long or empty names by slot', () => {
+  for (const [index, [file, expected]] of [
+    ['春日合唱嘉宾特别长的名字.jpg', '头像1'],
+    ['小青.png', '小青'],
+    ['一二三四五六七八九十.JPEG', '一二三四五六七八九十'],
+    ['一二三四五六七八九十甲.webp', '头像4'],
+    ['小青.和声.png', '小青.和声'],
+    ['🎙️🎙️🎙️🎙️🎙️🎙️🎙️🎙️🎙️🎙️.png', '🎙️🎙️🎙️🎙️🎙️🎙️🎙️🎙️🎙️🎙️'],
+    ['.jpg', '头像7'],
+    ['  Ada Lin  .bmp', 'Ada Lin'],
+    ['12345678901.png', '头像9'],
+    ['1234567890.png', '1234567890'],
+  ].entries()) assert.equal(Model.avatarName(file, index), expected);
+});
+
 test('project stores length-prefixed UTF-8 and exact audio bytes in a Unicode path', async (t) => {
   const dir = await workspace(t);
   const dest = path.join(dir, "合唱 🎙️ [2] O'Neil #01.escproj");
@@ -76,6 +91,19 @@ test('old projects restore unity gain and current projects keep volume separate 
   for (const volume of [-1, 0.5, 201, NaN, Infinity, '100', null])
     assert.throws(() => Model.parse({ ...legacy, volume }));
   for (const muted of [1, 0, 'false', null]) assert.throws(() => Model.parse({ ...legacy, muted }));
+});
+
+test('a last-moment save conflict keeps the original and removes the pending file', async (t) => {
+  const dir = await workspace(t);
+  const dest = path.join(dir, '同时编辑.escproj');
+  const project = Model.create();
+  await writeProject(dest, { project });
+  await assert.rejects(writeProject(dest, { project: { ...project, title: '新的修改' } }, async () => {
+    await fs.writeFile(dest, '外部修改');
+    throw new Error('文件有变化');
+  }), /文件有变化/);
+  assert.equal(await fs.readFile(dest, 'utf8'), '外部修改');
+  assert.deepEqual(await fs.readdir(dir), [path.basename(dest)]);
 });
 
 test('template preserves appearance and excludes binary audio', async (t) => {

@@ -65,6 +65,7 @@ runExample(async ({ page, idle, history, shot }) => {
   }
   const initial = await read();
   aligned(initial);
+  for (const id of ['s0', 's7', 'lyrics']) assert.equal(initial.heights[id], 28);
   const audio = await dragRow('wave', 34);
   assert.equal(audio.heights.wave, Math.round(initial.heights.wave) + 34);
   assert.equal(audio.heights.lyrics, initial.heights.lyrics);
@@ -151,6 +152,8 @@ runExample(async ({ page, idle, history, shot }) => {
   const small = await dragRow('wave', -200);
   assert.equal(small.heights.wave, 22);
   await page.locator('#resize').dblclick();
+  const compact = await read();
+  for (const id of ['s0', 's7', 'h2', 'lyrics']) assert.equal(compact.heights[id], 28);
   await page.setViewportSize({ width:1440, height:860 });
   const defaults = await read();
   aligned(defaults);

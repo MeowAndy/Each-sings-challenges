@@ -1,0 +1,70 @@
+#projectStart, #settingsDlg {
+  width: min(458px, 91vw);
+  max-height: 90vh;
+  padding: 23px 26px;
+}
+#projectStart h1, #settingsDlg h1 { margin: 0; }
+#projectStart:has(~ #settingsDlg[open]) { visibility: hidden; }
+#projectStart:has(~ #settingsDlg[open])::backdrop { background: transparent; backdrop-filter: none; }
+#projectStart label, #settingsDlg label { color: var(--fg); font-weight: 560; }
+#projectStart label { display: block; margin: 24px 0 8px; }
+#projectStart #startName { width: 100%; min-height: 40px; padding-inline: 12px; }
+#projectStart small, #settingsDlg small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--dim);
+  margin-top: 9px;
+  overflow-wrap: anywhere;
+}
+#projectStart .actionButtons button { flex: 1; min-height: 39px; }
+#projectStart .startFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 22px -26px -23px;
+  padding: 9px 24px;
+  border-top: 1px solid var(--line);
+  color: var(--label);
+  background: color-mix(in srgb, var(--mint) 4%, var(--panel));
+}
+#startInterval { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; --icon-color: var(--mint); }
+#settingsDlg .saveToggle { margin-top: 23px; padding-bottom: 15px; border-bottom: 1px solid var(--line); }
+#settingsDlg .saveInterval { margin: 16px 0 12px; gap: 10px; color: var(--label); }
+#settingsDlg .saveInterval label, #defaultInterval { margin-right: auto; }
+#settingsDlg #autoMinutes { width: 86px; text-align: center; }
+#settingsDlg #saveStatus:not(:empty) {
+  background: var(--tint);
+  color: var(--label);
+  padding: 9px 12px;
+  border-radius: 8px;
+  white-space: pre-line;
+  user-select: text;
+}
+#settingsDlg #intervalTip.invalid, #settingsDlg #saveStatus.invalid { color: var(--danger); }
+@media (forced-colors: none) {
+  #autoEnabled {
+    appearance: none;
+    width: 36px;
+    height: 20px;
+    margin: 0;
+    padding: 3px;
+    border: none;
+    border-radius: 12px;
+    background: var(--dim);
+    cursor: pointer;
+  }
+  #autoEnabled::before {
+    content: '';
+    display: block;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: white;
+  }
+  #autoEnabled:checked { background: var(--mint); }
+  #autoEnabled:checked::before { transform: translateX(16px); }
+}
+#save.saveProblem { color: var(--danger); --icon-color: var(--danger); }
+#save.saving { color: var(--mint); --icon-color: var(--mint); }
+#noPeople span { text-align: center; line-height: 1.55; }

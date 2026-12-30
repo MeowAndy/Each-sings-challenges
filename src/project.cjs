@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const MAX_JSON = 96 * 1024 * 1024,
   MAX_AUDIO = 128 * 1024 * 1024;
 // 8 bytes magic, uint32 metadata length, UTF-8 JSON, original audio bytes.
-async function writeProject(dest, { project, audio, template = false }) {
+async function writeProject(dest, { project, audio, template = false }, beforeReplace) {
   const content = Buffer.from(JSON.stringify({ template, project }));
   if (content.length > MAX_JSON || audio?.length > MAX_AUDIO)
     throw Error('工程太大，请压缩图片或音频后重试。');
@@ -22,6 +22,7 @@ async function writeProject(dest, { project, audio, template = false }) {
     } finally {
       await fd.close();
     }
+    if (beforeReplace) await beforeReplace();
     await fs.rename(tmp, dest);
   } catch (e) {
     await fs.unlink(tmp).catch(() => {});

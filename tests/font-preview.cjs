@@ -58,12 +58,14 @@ runEditor(async ({ app, page, history, idle, shot }) => {
   }
   await click('theme');
   await click('editCovers');
-  for (const side of ['片头', '片尾']) {
+  for (const [side, title, subtitle] of [['片头', '歌名', '名单'], ['片尾', '标题', '寄语']]) {
     if (side === '片尾') await click('coverOutro');
-    await click('coverLibrary');
-    await checkInk(app, await cloud(side + '字体库'), 'day');
-    await close();
-    assert(await page.isVisible('#coverDlg'));
+    for (const [button, label] of [['coverLibrary', title], ['coverSubtitleLibrary', subtitle]]) {
+      await click(button);
+      await checkInk(app, await cloud(side + label + '字体库'), 'day');
+      await close();
+      assert(await page.isVisible('#coverDlg'));
+    }
   }
   await click('coverCancel');
   assert.deepEqual(await state(), start);
